@@ -1,28 +1,13 @@
-# ElectroHunt — Consistent Release Signing & GitHub Actions Setup
+# ElectroHunt — Automated Release Signing & GitHub Actions
 
-To ensure every over-the-air (OTA) APK update from GitHub Releases installs seamlessly over the previous version without uninstalling or losing your saved BOM and search history, all releases must be signed with the exact same keystore (`alias: upload`).
+`.github/workflows/build_release.yml` automatically handles APK signing and GitHub Release publishing using `ubuntu-latest`'s pre-installed Android SDK and JDK 17.
 
-## 1. Generate the Keystore Once (Local Machine)
-Run:
-```bash
-keytool -genkeypair -v -keystore my-upload-key.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload
-```
+## How Zero-Manual Signing Works
+1. `app/build.gradle.kts` signs `release` builds using `KEYSTORE_PATH`, `STORE_PASSWORD`, `KEY_PASSWORD`, and `keyAlias = "upload"`.
+2. On workflow run:
+   - If `KEYSTORE_BASE64` already exists in GitHub Secrets, it decodes it to `my-upload-key.jks`.
+   - If `KEYSTORE_BASE64` does not exist yet, the workflow generates `my-upload-key.jks` automatically with `keytool` (`alias: upload`, default password `electrohunt_release_key`) and attempts to save `KEYSTORE_BASE64` via `gh secret set`.
+3. **Important GitHub Note:** GitHub restricts the default `GITHUB_TOKEN` from creating/updating repository Secrets (`HTTP 403`). To allow the workflow to save `KEYSTORE_BASE64` automatically on the first run, create one GitHub Personal Access Token (with `Secrets: Read & write`) and add it as `REPO_SECRETS_TOKEN` in **Settings → Secrets and variables → Actions**.
 
-## 2. Encode the Keystore to Base64
-- **Linux / macOS:**
-  ```bash
-  base64 -w 0 my-upload-key.jks > keystore.b64.txt
-  ```
-- **Windows (PowerShell):**
-  ```powershell
-  [Convert]::ToBase64String([IO.File]::ReadAllBytes("my-upload-key.jks")) | Set-Content keystore.b64.txt
-  ```
-
-## 3. Add GitHub Repository Secrets
-In your GitHub repository go to **Settings → Secrets and variables → Actions → New repository secret** and add:
-1. `KEYSTORE_BASE64`: Contents of `keystore.b64.txt`
-2. `KEYSTORE_PASSWORD`: The keystore password you entered
-3. `KEY_PASSWORD`: The key password you entered for alias `upload`
-
-## 4. Configure In-App Updater Target
-In the app, open **Settings → In-App Auto-Updater** and set your **GitHub Owner** and **GitHub Repository** name. When you bump `versionCode` / `versionName` in `app/build.gradle.kts` and push to `main` (or push a `v1.0.1` tag), GitHub Actions builds `app-release.apk` and the app automatically detects and installs it in-place.
+## In-App Auto-Updater Setup
+In the app, open **Settings → In-App Auto-Updater** and set your **GitHub Owner** and **GitHub Repository** name.

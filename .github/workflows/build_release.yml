@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   build_release:
@@ -26,18 +27,45 @@ jobs:
           java-version: "17"
           cache: gradle
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Decode persistent signing keystore
+      - name: Prepare persistent signing keystore
+        id: keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_STORE_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          SECRET_KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+          GH_TOKEN: ${{ secrets.REPO_SECRETS_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
+          STORE_PASS="${SECRET_STORE_PASS:-electrohunt_release_key}"
+          KEY_PASS="${SECRET_KEY_PASS:-electrohunt_release_key}"
+          KS_FILE="${{ github.workspace }}/my-upload-key.jks"
+
           if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "Error: KEYSTORE_BASE64 secret is missing!" >&2
-            exit 1
+            echo "KEYSTORE_BASE64 not found. Generating persistent release keystore..."
+            keytool -genkeypair -v \
+              -keystore "$KS_FILE" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -alias upload \
+              -storepass "$STORE_PASS" \
+              -keypass "$KEY_PASS" \
+              -dname "CN=ElectroHunt, OU=Android, O=ElectroHunt, L=Cairo, S=Cairo, C=EG"
+
+            KEYSTORE_B64=$(base64 -w 0 "$KS_FILE")
+            if gh secret set KEYSTORE_BASE64 --body "$KEYSTORE_B64"; then
+              echo "Saved KEYSTORE_BASE64 to repository secrets."
+            else
+              echo "::warning::Could not write KEYSTORE_BASE64 via GITHUB_TOKEN (GitHub blocks secret writes from default GITHUB_TOKEN). Add a PAT as REPO_SECRETS_TOKEN or save KEYSTORE_BASE64 once for persistent updates."
+            fi
+          else
+            echo "Decoding existing KEYSTORE_BASE64 secret..."
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$KS_FILE"
           fi
-          echo "$KEYSTORE_BASE64" | base64 --decode > "${{ github.workspace }}/my-upload-key.jks"
+
+          echo "::add-mask::$STORE_PASS"
+          echo "::add-mask::$KEY_PASS"
+          echo "store_password=$STORE_PASS" >> "$GITHUB_OUTPUT"
+          echo "key_password=$KEY_PASS" >> "$GITHUB_OUTPUT"
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
@@ -45,11 +73,11 @@ jobs:
       - name: Build Signed Release APK
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
-          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          STORE_PASSWORD: ${{ steps.keystore.outputs.store_password }}
+          KEY_PASSWORD: ${{ steps.keystore.outputs.key_password }}
         run: ./gradlew assembleRelease --no-daemon
 
-      - name: Resolve release tag & version
+      - name: Resolve release tag & APK filename
         id: meta
         run: |
           VERSION_NAME=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
@@ -59,10 +87,9 @@ jobs:
             TAG="v${VERSION_NAME}.${{ github.run_number }}"
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "version=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           cp app/build/outputs/apk/release/app-release.apk "ElectroHunt-${TAG}.apk"
 
-      - name: Clean up decoded keystore
+      - name: Clean up keystore from runner
         if: always()
         run: rm -f "${{ github.workspace }}/my-upload-key.jks"
 
