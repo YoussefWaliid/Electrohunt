@@ -2,58 +2,69 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Electric Cyan / Teal Accents
-val ElectricCyan = Color(0xFF00B4D8)
-val ElectricBlue = Color(0xFF0077B6)
-val ElectricCyanLightContainer = Color(0xFFCAF0F8)
-val OnElectricCyanLightContainer = Color(0xFF03045E)
-val ElectricCyanDarkContainer = Color(0xFF0E4F6E)
-val OnElectricCyanDarkContainer = Color(0xFFE0F7FA)
+// Base Theme Surfaces — Pure OLED Black (Default)
+val OledBackground = Color(0xFF000000)
+val OledSurface = Color(0xFF0F0F0F)
+val OledSurfaceVariant = Color(0xFF19191C)
+val OledOutline = Color(0xFF222222)
+val OledOnSurface = Color(0xFFF5F5F7)
+val OledOnSurfaceVariant = Color(0xFFA1A1AA)
 
-// Secondary Teal
-val TealAccentLight = Color(0xFF0D9488)
-val TealContainerLight = Color(0xFFCCFBF1)
-val OnTealContainerLight = Color(0xFF042F2E)
+// Base Theme Surfaces — Carbon Matte Black
+val CarbonBackground = Color(0xFF0D0D0F)
+val CarbonSurface = Color(0xFF16161A)
+val CarbonSurfaceVariant = Color(0xFF212127)
+val CarbonOutline = Color(0xFF2B2B33)
+val CarbonOnSurface = Color(0xFFF4F4F6)
+val CarbonOnSurfaceVariant = Color(0xFFA0A0AB)
 
-val TealAccentDark = Color(0xFF2DD4BF)
-val TealContainerDark = Color(0xFF134E4A)
-val OnTealContainerDark = Color(0xFFCCFBF1)
+// Base Theme Surfaces — Graphite Dark
+val GraphiteBackground = Color(0xFF18181B)
+val GraphiteSurface = Color(0xFF242429)
+val GraphiteSurfaceVariant = Color(0xFF303038)
+val GraphiteOutline = Color(0xFF3B3B45)
+val GraphiteOnSurface = Color(0xFFFAFAFA)
+val GraphiteOnSurfaceVariant = Color(0xFFB0B0BA)
 
-// Tertiary Amber Accent (Lowest Price Highlights)
-val AmberLight = Color(0xFFD97706)
-val AmberContainerLight = Color(0xFFFEF3C7)
-val OnAmberContainerLight = Color(0xFF451A03)
+// Base Theme Surfaces — Crisp Light
+val CrispLightBackground = Color(0xFFFAFAFA)
+val CrispLightSurface = Color(0xFFFFFFFF)
+val CrispLightSurfaceVariant = Color(0xFFF1F1F4)
+val CrispLightOutline = Color(0xFFE2E2E8)
+val CrispLightOnSurface = Color(0xFF111113)
+val CrispLightOnSurfaceVariant = Color(0xFF52525B)
 
-val AmberDark = Color(0xFFFBBF24)
-val AmberContainerDark = Color(0xFF78350F)
-val OnAmberContainerDark = Color(0xFFFEF3C7)
+// Selectable Accent Colors
+val AccentMonoDark = Color(0xFFF4F4F5)
+val AccentMonoDarkContainer = Color(0xFF26262B)
+val AccentMonoLight = Color(0xFF18181B)
+val AccentMonoLightContainer = Color(0xFFE4E4E7)
 
-// Light Mode Crisp Surfaces
-val CrispBackgroundLight = Color(0xFFF8FAFC)
-val CrispSurfaceLight = Color(0xFFFFFFFF)
-val CrispSurfaceVariantLight = Color(0xFFF1F5F9)
-val CrispOutlineLight = Color(0xFFCBD5E1)
-val CrispOnSurfaceLight = Color(0xFF0F172A)
-val CrispOnSurfaceVariantLight = Color(0xFF475569)
+val AccentEmerald = Color(0xFF10B981)
+val AccentEmeraldDark = Color(0xFF059669)
+val AccentEmeraldDarkContainer = Color(0xFF064E3B)
+val AccentEmeraldLightContainer = Color(0xFFD1FAE5)
 
-// Dark Mode Deep Slate Surfaces
-val DeepSlateBackgroundDark = Color(0xFF0F172A)
-val DeepSlateSurfaceDark = Color(0xFF1E293B)
-val DeepSlateSurfaceVariantDark = Color(0xFF283548)
-val DeepSlateOutlineDark = Color(0xFF334155)
-val DeepSlateOnSurfaceDark = Color(0xFFF8FAFC)
-val DeepSlateOnSurfaceVariantDark = Color(0xFF94A3B8)
+val AccentAmber = Color(0xFFF59E0B)
+val AccentAmberDark = Color(0xFFD97706)
+val AccentAmberDarkContainer = Color(0xFF5C3107)
+val AccentAmberLightContainer = Color(0xFFFEF3C7)
 
-// Semantic Stock & Social Action Colors
+val AccentCrimson = Color(0xFFEF4444)
+val AccentCrimsonDark = Color(0xFFDC2626)
+val AccentCrimsonDarkContainer = Color(0xFF6B1818)
+val AccentCrimsonLightContainer = Color(0xFFFEE2E2)
+
+// Semantic Stock & Direct Action Colors
 val InStockGreenLight = Color(0xFF059669)
 val InStockGreenBgLight = Color(0xFFD1FAE5)
-val InStockGreenDark = Color(0xFF34D399)
-val InStockGreenBgDark = Color(0xFF064E3B)
+val InStockGreenDark = Color(0xFF10B981)
+val InStockGreenBgDark = Color(0xFF063B2C)
 
 val OutOfStockRedLight = Color(0xFFDC2626)
 val OutOfStockRedBgLight = Color(0xFFFEE2E2)
-val OutOfStockRedDark = Color(0xFFF87171)
-val OutOfStockRedBgDark = Color(0xFF7F1D1D)
+val OutOfStockRedDark = Color(0xFFEF4444)
+val OutOfStockRedBgDark = Color(0xFF451414)
 
-val WhatsAppGreen = Color(0xFF16A34A)
-val FacebookBlue = Color(0xFF1877F2)
+val WhatsAppGreen = Color(0xFF10B981)
+val NeutralSocialTint = Color(0xFFA1A1AA)

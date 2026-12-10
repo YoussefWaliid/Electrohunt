@@ -4,9 +4,11 @@ import android.app.Application
 import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.local.AccentColor
 import com.example.data.local.AppDatabase
 import com.example.data.local.AppLanguage
 import com.example.data.local.BomItemEntity
+import com.example.data.local.BomProjectEntity
 import com.example.data.local.BomRepository
 import com.example.data.local.PreferencesRepository
 import com.example.data.local.SearchHistoryEntity
@@ -24,13 +26,16 @@ import com.example.updater.InstallLaunchResult
 import com.example.updater.ReleaseInfo
 import com.example.updater.UpdateCheckResult
 import java.io.File
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -55,7 +60,6 @@ sealed interface UpdateDialogState {
 
   data class NeedsPermission(
     val release: ReleaseInfo,
-    val apkFile: File,
     val settingsIntent: Intent,
   ) : UpdateDialogState
 
@@ -74,6 +78,7 @@ data class CompareUiState(
   val hasSearched: Boolean = false,
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class ElectroViewModel(application: Application) : AndroidViewModel(application) {
   private val db = AppDatabase.getInstance(application)
   private val bomRepository = BomRepository(db.appDao())
@@ -89,16 +94,38 @@ class ElectroViewModel(application: Application) : AndroidViewModel(application)
       initialValue = UserPreferences(),
     )
 
-  val bomItems: StateFlow<List<BomItemEntity>> =
-    bomRepository.bomItems.stateIn(
+  val bomProjects: StateFlow<List<BomProjectEntity>> =
+    bomRepository.projects.stateIn(
       scope = viewModelScope,
       started = SharingStarted.WhileSubscribed(5000),
       initialValue = emptyList(),
     )
 
-  val bomIds: StateFlow<Set<String>> =
-    bomRepository.bomIds
-      .combine(MutableStateFlow(Unit)) { ids, _ -> ids.toSet() }
+  val allBomItems: StateFlow<List<BomItemEntity>> =
+    bomRepository.allBomItems.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5000),
+      initialValue = emptyList(),
+    )
+
+  val activeBomItems: StateFlow<List<BomItemEntity>> =
+    preferences
+      .map { it.activeBomProjectId }
+      .distinctUntilChanged()
+      .flatMapLatest { projectId -> bomRepository.observeItemsForProject(projectId) }
+      .stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList(),
+      )
+
+  val activeBomProductIds: StateFlow<Set<String>> =
+    preferences
+      .map { it.activeBomProjectId }
+      .distinctUntilChanged()
+      .flatMapLatest { projectId ->
+        bomRepository.observeProductIdsForProject(projectId).map { it.toSet() }
+      }
       .stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -126,14 +153,29 @@ class ElectroViewModel(application: Application) : AndroidViewModel(application)
 
   private var searchJob: Job? = null
   private var downloadJob: Job? = null
+  private var lastAutoCheckAtMs: Long = 0L
 
   init {
     viewModelScope.launch {
+      bomRepository.ensureDefaultProject()
       _stores.value = catalogLoader.loadStores()
-      val prefs = prefsRepository.preferencesFlow.first()
-      if (prefs.autoCheckUpdates) {
-        checkForUpdates(manual = false)
+    }
+  }
+
+  fun onAppResumed() {
+    val currentState = _updateDialogState.value
+    if (currentState is UpdateDialogState.NeedsPermission) {
+      if (updater.canRequestPackageInstalls()) {
+        startUpdateDownload(currentState.release)
       }
+      return
+    }
+    if (currentState != UpdateDialogState.Hidden) return
+
+    val now = System.currentTimeMillis()
+    if (lastAutoCheckAtMs == 0L || now - lastAutoCheckAtMs >= AUTO_CHECK_COOLDOWN_MS) {
+      lastAutoCheckAtMs = now
+      checkForUpdates(manual = false)
     }
   }
 
@@ -241,7 +283,6 @@ class ElectroViewModel(application: Application) : AndroidViewModel(application)
     lowestPriceFirst: Boolean = true,
   ): List<ProductResult> {
     return if (lowestPriceFirst) {
-      // Core matching components first (cheapest to priciest), then accessories/kits below
       items.sortedWith(
         compareBy<ProductResult> { it.isAccessoryOrKit }
           .thenByDescending { it.relevanceScore >= 60 }
@@ -251,7 +292,6 @@ class ElectroViewModel(application: Application) : AndroidViewModel(application)
           .thenByDescending { it.relevanceScore }
       )
     } else {
-      // Best Match: highest title relevance first, core items before accessories, in-stock & price tiebreakers
       items.sortedWith(
         compareByDescending<ProductResult> { it.relevanceScore }
           .thenBy { it.isAccessoryOrKit }
@@ -273,11 +313,51 @@ class ElectroViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
+  // Multi-Project BOM actions
+  fun selectBomProject(projectId: String) {
+    viewModelScope.launch { prefsRepository.setActiveBomProjectId(projectId) }
+  }
+
+  fun createBomProject(name: String, selectAfterCreate: Boolean = true) {
+    viewModelScope.launch {
+      val newId = bomRepository.createProject(name)
+      if (selectAfterCreate) {
+        prefsRepository.setActiveBomProjectId(newId)
+      }
+    }
+  }
+
+  fun renameBomProject(projectId: String, newName: String) {
+    viewModelScope.launch { bomRepository.renameProject(projectId, newName) }
+  }
+
+  fun deleteBomProject(projectId: String) {
+    viewModelScope.launch {
+      bomRepository.deleteProject(projectId)
+      val remaining = bomRepository.projects.first()
+      val nextId =
+        remaining.firstOrNull()?.id ?: UserPreferences.DEFAULT_BOM_PROJECT_ID
+      prefsRepository.setActiveBomProjectId(nextId)
+    }
+  }
+
   fun toggleBomItem(product: ProductResult) {
     viewModelScope.launch {
-      val currentlySaved = bomIds.value.contains(product.id)
-      bomRepository.toggleBomItem(product, currentlySaved)
+      val activeId = preferences.value.activeBomProjectId
+      val currentlySaved = activeBomProductIds.value.contains(product.id)
+      bomRepository.toggleBomItemInProject(product, activeId, currentlySaved)
     }
+  }
+
+  fun addProductToProject(product: ProductResult, projectId: String) {
+    viewModelScope.launch {
+      bomRepository.addProductToProject(product, projectId)
+      prefsRepository.setActiveBomProjectId(projectId)
+    }
+  }
+
+  fun toggleItemPurchased(id: String, isPurchased: Boolean) {
+    viewModelScope.launch { bomRepository.setPurchased(id, isPurchased) }
   }
 
   fun updateBomQuantity(id: String, quantity: Int) {
@@ -288,8 +368,8 @@ class ElectroViewModel(application: Application) : AndroidViewModel(application)
     viewModelScope.launch { bomRepository.removeBomItem(id) }
   }
 
-  fun clearBom() {
-    viewModelScope.launch { bomRepository.clearBom() }
+  fun clearActiveBomProject() {
+    viewModelScope.launch { bomRepository.clearBomProject(preferences.value.activeBomProjectId) }
   }
 
   fun deleteSearchHistory(query: String) {
@@ -304,16 +384,12 @@ class ElectroViewModel(application: Application) : AndroidViewModel(application)
     viewModelScope.launch { prefsRepository.setThemeMode(mode) }
   }
 
+  fun setAccentColor(accent: AccentColor) {
+    viewModelScope.launch { prefsRepository.setAccentColor(accent) }
+  }
+
   fun setLanguage(language: AppLanguage) {
     viewModelScope.launch { prefsRepository.setLanguage(language) }
-  }
-
-  fun saveGithubRepo(owner: String, repo: String) {
-    viewModelScope.launch { prefsRepository.setGithubRepoConfig(owner, repo) }
-  }
-
-  fun setAutoCheckUpdates(enabled: Boolean) {
-    viewModelScope.launch { prefsRepository.setAutoCheckUpdates(enabled) }
   }
 
   fun syncRemoteStores(url: String) {
@@ -340,30 +416,13 @@ class ElectroViewModel(application: Application) : AndroidViewModel(application)
     _catalogMessage.value = null
   }
 
-  fun checkForUpdates(
-    manual: Boolean = true,
-    overrideOwner: String? = null,
-    overrideRepo: String? = null,
-  ) {
+  fun checkForUpdates(manual: Boolean = true) {
     viewModelScope.launch {
       if (manual) {
         _updateDialogState.value = UpdateDialogState.Checking
       }
-      val prefs = prefsRepository.preferencesFlow.first()
-      val (targetOwner, targetRepo) =
-        if (overrideOwner != null && overrideRepo != null) {
-          val (cleanOwner, cleanRepo) = InAppUpdater.sanitizeOwnerRepo(overrideOwner, overrideRepo)
-          if (cleanOwner.isNotBlank() && cleanRepo.isNotBlank()) {
-            prefsRepository.setGithubRepoConfig(cleanOwner, cleanRepo)
-            cleanOwner to cleanRepo
-          } else {
-            prefs.githubOwner to prefs.githubRepo
-          }
-        } else {
-          prefs.githubOwner to prefs.githubRepo
-        }
 
-      when (val result = updater.checkLatestRelease(targetOwner, targetRepo)) {
+      when (val result = updater.checkLatestRelease()) {
         is UpdateCheckResult.UpdateAvailable -> {
           _updateDialogState.value = UpdateDialogState.Available(result.release)
         }
@@ -378,11 +437,28 @@ class ElectroViewModel(application: Application) : AndroidViewModel(application)
   }
 
   fun startUpdateDownload(release: ReleaseInfo) {
+    // 1. Check install unknown apps permission BEFORE downloading
+    if (!updater.canRequestPackageInstalls()) {
+      _updateDialogState.value =
+        UpdateDialogState.NeedsPermission(
+          release = release,
+          settingsIntent = updater.buildUnknownSourcesSettingsIntent(),
+        )
+      return
+    }
+
+    // 2. Skip download if valid APK for this tag already exists on disk
+    updater.getCachedApkIfValid(release)?.let { cachedApk ->
+      _updateDialogState.value = UpdateDialogState.ReadyToInstall(release, cachedApk)
+      installDownloadedApk(release, cachedApk)
+      return
+    }
+
     downloadJob?.cancel()
     downloadJob =
       viewModelScope.launch {
         _updateDialogState.value = UpdateDialogState.Downloading(release, 0f, 0L, release.apkSizeBytes)
-        updater.downloadApk(release.apkDownloadUrl, release.apkFileName).collect { state ->
+        updater.downloadApk(release).collect { state ->
           when (state) {
             is DownloadState.Progress -> {
               _updateDialogState.value =
@@ -412,7 +488,7 @@ class ElectroViewModel(application: Application) : AndroidViewModel(application)
       }
       is InstallLaunchResult.NeedsUnknownSourcesPermission -> {
         _updateDialogState.value =
-          UpdateDialogState.NeedsPermission(release, apkFile, res.settingsIntent)
+          UpdateDialogState.NeedsPermission(release, res.settingsIntent)
       }
       is InstallLaunchResult.Error -> {
         _updateDialogState.value = UpdateDialogState.Error(res.message)
@@ -423,5 +499,9 @@ class ElectroViewModel(application: Application) : AndroidViewModel(application)
   fun dismissUpdateDialog() {
     downloadJob?.cancel()
     _updateDialogState.value = UpdateDialogState.Hidden
+  }
+
+  private companion object {
+    const val AUTO_CHECK_COOLDOWN_MS = 60_000L
   }
 }

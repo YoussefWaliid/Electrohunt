@@ -4,9 +4,18 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.example.data.model.ProductResult
 
+@Entity(tableName = "bom_projects")
+data class BomProjectEntity(
+  @PrimaryKey val id: String,
+  val name: String,
+  val createdAt: Long = System.currentTimeMillis(),
+)
+
 @Entity(tableName = "bom_items")
 data class BomItemEntity(
   @PrimaryKey val id: String,
+  val projectId: String = UserPreferences.DEFAULT_BOM_PROJECT_ID,
+  val productId: String = "",
   val title: String,
   val priceEgp: Double?,
   val priceDisplay: String,
@@ -24,6 +33,7 @@ data class BomItemEntity(
   val mapsUrl: String,
   val facebookUrl: String,
   val quantity: Int = 1,
+  val isPurchased: Boolean = false,
   val addedAt: Long = System.currentTimeMillis(),
 ) {
   fun localizedStoreName(isArabic: Boolean): String = if (isArabic) storeNameAr else storeNameEn
@@ -31,9 +41,16 @@ data class BomItemEntity(
   fun localizedStoreArea(isArabic: Boolean): String = if (isArabic) storeAreaAr else storeAreaEn
 
   companion object {
-    fun fromProduct(product: ProductResult): BomItemEntity =
+    fun compositeId(projectId: String, productId: String): String = "${projectId}::${productId}"
+
+    fun fromProduct(
+      product: ProductResult,
+      projectId: String = UserPreferences.DEFAULT_BOM_PROJECT_ID,
+    ): BomItemEntity =
       BomItemEntity(
-        id = product.id,
+        id = compositeId(projectId, product.id),
+        projectId = projectId,
+        productId = product.id,
         title = product.title,
         priceEgp = product.priceEgp,
         priceDisplay = product.priceDisplay,
@@ -51,6 +68,7 @@ data class BomItemEntity(
         mapsUrl = product.store.mapsUrl,
         facebookUrl = product.store.facebookUrl,
         quantity = 1,
+        isPurchased = false,
       )
   }
 }

@@ -10,7 +10,6 @@ on:
 
 permissions:
   contents: write
-  actions: write
 
 jobs:
   build_release:
@@ -21,6 +20,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.ref }}
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -29,53 +29,55 @@ jobs:
           java-version: "17"
           cache: gradle
 
-      - name: Resolve release version & tag
+      - name: Resolve auto-incremented versionCode & release tag
         id: meta
         run: |
+          VERSION_CODE=$(( $(git rev-list --count HEAD) + 100 ))
           if [[ "${{ github.ref }}" == refs/tags/* ]]; then
             TAG="${GITHUB_REF#refs/tags/}"
             APP_VER="${TAG#v}"
           else
-            APP_VER="1.0.${{ github.run_number }}"
+            APP_VER="1.0.${VERSION_CODE}"
             TAG="v${APP_VER}"
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version_name=$APP_VER" >> "$GITHUB_OUTPUT"
-          echo "version_code=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
 
-      - name: Prepare persistent signing keystore
+      - name: Restore persistent release keystore cache
+        uses: actions/cache@v4
+        id: cache-keystore
+        with:
+          path: app/release.keystore
+          key: permanent-android-release-keystore-v1
+
+      - name: Ensure persistent signing keystore exists
         id: keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           SECRET_STORE_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
           SECRET_KEY_PASS: ${{ secrets.KEY_PASSWORD }}
-          GH_TOKEN: ${{ secrets.REPO_SECRETS_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          STORE_PASS="${SECRET_STORE_PASS:-electrohunt_release_key}"
-          KEY_PASS="${SECRET_KEY_PASS:-electrohunt_release_key}"
-          KS_FILE="${{ github.workspace }}/my-upload-key.jks"
+          STORE_PASS="${SECRET_STORE_PASS:-electrohunt123}"
+          KEY_PASS="${SECRET_KEY_PASS:-electrohunt123}"
+          KS_FILE="${{ github.workspace }}/app/release.keystore"
 
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "KEYSTORE_BASE64 not found. Generating persistent release keystore..."
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "Decoding KEYSTORE_BASE64 secret into app/release.keystore..."
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$KS_FILE"
+          elif [ ! -f "$KS_FILE" ]; then
+            echo "Generating permanent release keystore (valid 100 years)..."
             keytool -genkeypair -v \
               -keystore "$KS_FILE" \
               -keyalg RSA \
               -keysize 2048 \
-              -validity 10000 \
+              -validity 36500 \
               -alias upload \
               -storepass "$STORE_PASS" \
               -keypass "$KEY_PASS" \
               -dname "CN=ElectroHunt, OU=Android, O=ElectroHunt, L=Cairo, S=Cairo, C=EG"
-
-            KEYSTORE_B64=$(base64 -w 0 "$KS_FILE")
-            if gh secret set KEYSTORE_BASE64 --body "$KEYSTORE_B64"; then
-              echo "Saved KEYSTORE_BASE64 to repository secrets."
-            else
-              echo "::warning::Could not write KEYSTORE_BASE64 via GITHUB_TOKEN. Add a PAT as REPO_SECRETS_TOKEN or save KEYSTORE_BASE64 once for persistent updates."
-            fi
           else
-            echo "Decoding existing KEYSTORE_BASE64 secret..."
-            echo "$KEYSTORE_BASE64" | base64 --decode > "$KS_FILE"
+            echo "Using restored persistent app/release.keystore from cache."
           fi
 
           echo "::add-mask::$STORE_PASS"
@@ -88,18 +90,17 @@ jobs:
 
       - name: Build Signed Release APK
         env:
-          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          KEYSTORE_PATH: ${{ github.workspace }}/app/release.keystore
           STORE_PASSWORD: ${{ steps.keystore.outputs.store_password }}
           KEY_PASSWORD: ${{ steps.keystore.outputs.key_password }}
-          APP_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
           APP_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          APP_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
         run: |
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew assembleRelease \
+            -PversionCode="${{ steps.meta.outputs.version_code }}" \
+            -PversionName="${{ steps.meta.outputs.version_name }}" \
+            --no-daemon
           cp app/build/outputs/apk/release/app-release.apk "ElectroHunt-${{ steps.meta.outputs.tag }}.apk"
-
-      - name: Clean up keystore from runner
-        if: always()
-        run: rm -f "${{ github.workspace }}/my-upload-key.jks"
 
       - name: Publish GitHub Release with Signed APK
         uses: softprops/action-gh-release@v2

@@ -8,11 +8,9 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -63,7 +60,6 @@ import coil.compose.SubcomposeAsyncImage
 import com.example.data.local.ThemeMode
 import com.example.data.model.ProductResult
 import com.example.ui.i18n.LocalAppStrings
-import com.example.ui.theme.FacebookBlue
 import com.example.ui.theme.InStockGreenBgDark
 import com.example.ui.theme.InStockGreenBgLight
 import com.example.ui.theme.InStockGreenDark
@@ -85,6 +81,7 @@ fun ProductResultCard(
   isSavedInBom: Boolean,
   themeMode: ThemeMode,
   onToggleBom: () -> Unit,
+  onCardClick: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   if (isGridView) {
@@ -95,6 +92,7 @@ fun ProductResultCard(
       isSavedInBom = isSavedInBom,
       themeMode = themeMode,
       onToggleBom = onToggleBom,
+      onCardClick = onCardClick,
       modifier = modifier,
     )
   } else {
@@ -105,6 +103,7 @@ fun ProductResultCard(
       isSavedInBom = isSavedInBom,
       themeMode = themeMode,
       onToggleBom = onToggleBom,
+      onCardClick = onCardClick,
       modifier = modifier,
     )
   }
@@ -118,6 +117,7 @@ fun ProductListCard(
   isSavedInBom: Boolean,
   themeMode: ThemeMode,
   onToggleBom: () -> Unit,
+  onCardClick: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val strings = LocalAppStrings.current
@@ -126,6 +126,7 @@ fun ProductListCard(
   val inquiryLabel = buildInquiryLabel(searchedQuery, product.title)
 
   Card(
+    onClick = onCardClick,
     modifier = modifier.fillMaxWidth().testTag("product_card_${product.id}"),
     shape = RoundedCornerShape(16.dp),
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -134,11 +135,11 @@ fun ProductListCard(
         width = if (isLowestPrice) 1.5.dp else 1.dp,
         color =
           if (isLowestPrice) MaterialTheme.colorScheme.primary
-          else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+          else MaterialTheme.colorScheme.outline,
       ),
     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
   ) {
-    Column(modifier = Modifier.padding(12.dp)) {
+    Column(modifier = Modifier.padding(14.dp)) {
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -206,14 +207,14 @@ fun ProductListCard(
 
             if (isLowestPrice) {
               Surface(
-                color = MaterialTheme.colorScheme.tertiaryContainer,
+                color = MaterialTheme.colorScheme.primaryContainer,
                 shape = RoundedCornerShape(999.dp),
               ) {
                 Text(
                   text = "★ ${strings.lowestPriceBadge}",
                   style = MaterialTheme.typography.labelSmall,
                   fontWeight = FontWeight.Bold,
-                  color = MaterialTheme.colorScheme.onTertiaryContainer,
+                  color = MaterialTheme.colorScheme.onPrimaryContainer,
                   modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                 )
               }
@@ -222,7 +223,6 @@ fun ProductListCard(
 
           Spacer(modifier = Modifier.height(6.dp))
 
-          // Store Tag + Area
           Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -263,10 +263,9 @@ fun ProductListCard(
       }
 
       Spacer(modifier = Modifier.height(10.dp))
-      HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
-      Spacer(modifier = Modifier.height(6.dp))
+      HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+      Spacer(modifier = Modifier.height(8.dp))
 
-      // Single clean bottom action row
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -276,7 +275,7 @@ fun ProductListCard(
           icon = Icons.AutoMirrored.Filled.OpenInNew,
           label = strings.productLink,
           tint = MaterialTheme.colorScheme.primary,
-          containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+          containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
           onClick = { IntentHelper.openUrl(context, product.productUrl) },
           testTag = "open_product_${product.id}",
         )
@@ -284,7 +283,7 @@ fun ProductListCard(
           icon = Icons.Filled.LocationOn,
           label = strings.mapsLocation,
           tint = MaterialTheme.colorScheme.onSurfaceVariant,
-          containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+          containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
           onClick = {
             IntentHelper.openMaps(context, product.store.mapsUrl, product.store.addressEn)
           },
@@ -294,7 +293,7 @@ fun ProductListCard(
           icon = Icons.AutoMirrored.Filled.Chat,
           label = strings.whatsapp,
           tint = WhatsAppGreen,
-          containerColor = WhatsAppGreen.copy(alpha = 0.12f),
+          containerColor = WhatsAppGreen.copy(alpha = 0.14f),
           onClick = {
             IntentHelper.openWhatsApp(
               context = context,
@@ -308,8 +307,8 @@ fun ProductListCard(
         CompactActionPill(
           icon = Icons.Filled.Public,
           label = strings.facebook,
-          tint = FacebookBlue,
-          containerColor = FacebookBlue.copy(alpha = 0.10f),
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
           onClick = { IntentHelper.openUrl(context, product.store.facebookUrl) },
           testTag = "open_facebook_${product.id}",
         )
@@ -326,6 +325,7 @@ fun ProductGridCard(
   isSavedInBom: Boolean,
   themeMode: ThemeMode,
   onToggleBom: () -> Unit,
+  onCardClick: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val strings = LocalAppStrings.current
@@ -334,6 +334,7 @@ fun ProductGridCard(
   val inquiryLabel = buildInquiryLabel(searchedQuery, product.title)
 
   Card(
+    onClick = onCardClick,
     modifier = modifier.fillMaxWidth().testTag("product_card_${product.id}"),
     shape = RoundedCornerShape(16.dp),
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -342,7 +343,7 @@ fun ProductGridCard(
         width = if (isLowestPrice) 1.5.dp else 1.dp,
         color =
           if (isLowestPrice) MaterialTheme.colorScheme.primary
-          else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+          else MaterialTheme.colorScheme.outline,
       ),
     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
   ) {
@@ -353,7 +354,6 @@ fun ProductGridCard(
           contentDescription = product.title,
           modifier = Modifier.fillMaxWidth().height(112.dp),
         )
-        // Top-left Stock Pill
         Box(modifier = Modifier.align(Alignment.TopStart).padding(6.dp)) {
           StockPill(
             inStock = product.inStock,
@@ -362,11 +362,10 @@ fun ProductGridCard(
             fg = stockFg,
           )
         }
-        // Top-right Bookmark
         Surface(
           onClick = onToggleBom,
           shape = CircleShape,
-          color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+          color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
           modifier =
             Modifier.align(Alignment.TopEnd)
               .padding(6.dp)
@@ -415,13 +414,13 @@ fun ProductGridCard(
         )
         if (isLowestPrice) {
           Surface(
-            color = MaterialTheme.colorScheme.tertiaryContainer,
+            color = MaterialTheme.colorScheme.primaryContainer,
             shape = RoundedCornerShape(6.dp),
           ) {
             Text(
               text = "★",
               style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.onTertiaryContainer,
+              color = MaterialTheme.colorScheme.onPrimaryContainer,
               modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
             )
           }
@@ -430,7 +429,6 @@ fun ProductGridCard(
 
       Spacer(modifier = Modifier.height(6.dp))
 
-      // Store Chip
       Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
         shape = RoundedCornerShape(8.dp),
@@ -458,9 +456,8 @@ fun ProductGridCard(
       }
 
       Spacer(modifier = Modifier.height(8.dp))
-      HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
+      HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
-      // Compact single-row icon actions
       Row(
         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -499,7 +496,7 @@ fun ProductGridCard(
         GridIconAction(
           icon = Icons.Filled.Public,
           contentDescription = strings.facebook,
-          tint = FacebookBlue,
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
           onClick = { IntentHelper.openUrl(context, product.store.facebookUrl) },
           testTag = "open_facebook_${product.id}",
         )
@@ -536,7 +533,7 @@ fun ShimmerProductPlaceholder(isGrid: Boolean, modifier: Modifier = Modifier) {
     modifier = modifier.fillMaxWidth(),
     shape = RoundedCornerShape(16.dp),
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
   ) {
     if (isGrid) {
@@ -587,7 +584,7 @@ fun ShimmerProductPlaceholder(isGrid: Boolean, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ProductThumbnail(
+fun ProductThumbnail(
   imageUrl: String?,
   contentDescription: String,
   modifier: Modifier = Modifier,
@@ -634,7 +631,7 @@ private fun ProductThumbnail(
 }
 
 @Composable
-private fun StockPill(
+fun StockPill(
   inStock: Boolean,
   label: String,
   bg: Color,
@@ -722,13 +719,8 @@ private fun GridIconAction(
 }
 
 @Composable
-private fun stockBadgeColors(inStock: Boolean, themeMode: ThemeMode): Pair<Color, Color> {
-  val isDark =
-    when (themeMode) {
-      ThemeMode.DARK -> true
-      ThemeMode.LIGHT -> false
-      ThemeMode.SYSTEM -> isSystemInDarkTheme()
-    }
+fun stockBadgeColors(inStock: Boolean, themeMode: ThemeMode): Pair<Color, Color> {
+  val isDark = themeMode.isDark
   return if (inStock) {
     (if (isDark) InStockGreenBgDark else InStockGreenBgLight) to
       (if (isDark) InStockGreenDark else InStockGreenLight)
@@ -738,7 +730,7 @@ private fun stockBadgeColors(inStock: Boolean, themeMode: ThemeMode): Pair<Color
   }
 }
 
-private fun buildInquiryLabel(searchedQuery: String, title: String): String {
+fun buildInquiryLabel(searchedQuery: String, title: String): String {
   val cleanQuery = searchedQuery.trim()
   return if (cleanQuery.isNotEmpty() && !title.contains(cleanQuery, ignoreCase = true)) {
     "$cleanQuery ($title)"

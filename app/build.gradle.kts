@@ -17,8 +17,14 @@ android {
     applicationId = "com.aistudio.electrocompare.egxkmq"
     minSdk = 24
     targetSdk = 36
-    versionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 1
-    versionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0"
+    versionCode =
+      (project.findProperty("versionCode")?.toString()?.toIntOrNull())
+        ?: System.getenv("APP_VERSION_CODE")?.toIntOrNull()
+        ?: 1
+    versionName =
+      (project.findProperty("versionName")?.toString()?.takeIf { it.isNotBlank() })
+        ?: System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() }
+        ?: "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

@@ -64,22 +64,46 @@ class InAppUpdater(private val context: Context) {
     isLenient = true
   }
 
+  fun canRequestPackageInstalls(): Boolean {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      context.packageManager.canRequestPackageInstalls()
+    } else {
+      true
+    }
+  }
+
+  fun buildUnknownSourcesSettingsIntent(): Intent {
+    return Intent(
+      Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+      Uri.parse("package:${context.packageName}"),
+    ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+  }
+
+  fun targetApkFile(tagName: String): File {
+    val safeTag = tagName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+    val baseDir = (context.externalCacheDir ?: context.cacheDir).apply { mkdirs() }
+    return File(baseDir, "update_${safeTag}.apk")
+  }
+
+  fun getCachedApkIfValid(release: ReleaseInfo): File? {
+    val file = targetApkFile(release.tagName)
+    if (!file.exists()) return null
+    val len = file.length()
+    if (len <= 0L) return null
+    if (release.apkSizeBytes > 0L && len != release.apkSizeBytes) {
+      return null
+    }
+    return file
+  }
+
   suspend fun checkLatestRelease(
-    githubOwner: String,
-    githubRepo: String,
     currentVersion: String = BuildConfig.VERSION_NAME,
   ): UpdateCheckResult =
     withContext(Dispatchers.IO) {
-      val (owner, repo) = sanitizeOwnerRepo(githubOwner, githubRepo)
-      if (owner.isBlank() || repo.isBlank()) {
-        return@withContext UpdateCheckResult.Error("GitHub repository is not configured")
-      }
-
-      val apiUrl = "https://api.github.com/repos/$owner/$repo/releases/latest"
       runCatching {
           val request =
             Request.Builder()
-              .url(apiUrl)
+              .url(LATEST_RELEASE_API_URL)
               .header("Accept", "application/vnd.github+json")
               .header("X-GitHub-Api-Version", "2022-11-28")
               .get()
@@ -89,7 +113,7 @@ class InAppUpdater(private val context: Context) {
             HttpClientProvider.client.newCall(request).execute().use { resp ->
               if (resp.code == 404) {
                 return@withContext UpdateCheckResult.Error(
-                  "Repository or release not found (HTTP 404) for $owner/$repo. Verify GitHub Owner & Repository."
+                  "No published release found (HTTP 404) at $GITHUB_OWNER/$GITHUB_REPO."
                 )
               }
               if (!resp.isSuccessful) {
@@ -138,33 +162,49 @@ class InAppUpdater(private val context: Context) {
         .getOrElse { UpdateCheckResult.Error(it.message ?: "Update check failed") }
     }
 
-  fun downloadApk(downloadUrl: String, fileName: String): Flow<DownloadState> =
+  fun downloadApk(release: ReleaseInfo): Flow<DownloadState> =
     flow {
         try {
-          val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-          // Clean previous cached APKs
-          updatesDir.listFiles()?.forEach { old ->
-            if (old.name.endsWith(".apk")) old.delete()
+          getCachedApkIfValid(release)?.let { existing ->
+            emit(DownloadState.Completed(existing))
+            return@flow
           }
-          val targetFile = File(updatesDir, fileName)
 
-          val request = Request.Builder().url(downloadUrl).get().build()
+          val targetFile = targetApkFile(release.tagName)
+          val baseDir = targetFile.parentFile ?: context.cacheDir
+          // Clean stale update_*.apk files from previous tags
+          baseDir.listFiles()?.forEach { old ->
+            if (
+              old.name.startsWith("update_") &&
+                (old.name.endsWith(".apk") || old.name.endsWith(".apk.tmp")) &&
+                old.name != targetFile.name
+            ) {
+              old.delete()
+            }
+          }
+
+          val tempFile = File(baseDir, "${targetFile.name}.tmp")
+          if (tempFile.exists()) tempFile.delete()
+
+          val request = Request.Builder().url(release.apkDownloadUrl).get().build()
           HttpClientProvider.downloadClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
               emit(DownloadState.Failed("Download failed (HTTP ${response.code})"))
               return@flow
             }
-            val body = response.body ?: run {
-              emit(DownloadState.Failed("Empty download body"))
-              return@flow
-            }
+            val body =
+              response.body
+                ?: run {
+                  emit(DownloadState.Failed("Empty download body"))
+                  return@flow
+                }
 
             val totalBytes = body.contentLength()
             var downloaded = 0L
             val buffer = ByteArray(16 * 1024)
 
             body.byteStream().use { input ->
-              FileOutputStream(targetFile).use { output ->
+              FileOutputStream(tempFile).use { output ->
                 var lastEmit = 0L
                 while (true) {
                   val read = input.read(buffer)
@@ -184,7 +224,10 @@ class InAppUpdater(private val context: Context) {
                 output.flush()
               }
             }
-            emit(DownloadState.Completed(targetFile))
+
+            if (targetFile.exists()) targetFile.delete()
+            val finalFile = if (tempFile.renameTo(targetFile)) targetFile else tempFile
+            emit(DownloadState.Completed(finalFile))
           }
         } catch (e: Exception) {
           emit(DownloadState.Failed(e.message ?: "APK download failed"))
@@ -194,22 +237,15 @@ class InAppUpdater(private val context: Context) {
 
   fun launchApkInstall(apkFile: File): InstallLaunchResult {
     return try {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
-        val settingsIntent =
-          Intent(
-            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-            Uri.parse("package:${context.packageName}"),
-          ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-        return InstallLaunchResult.NeedsUnknownSourcesPermission(settingsIntent)
+      if (!canRequestPackageInstalls()) {
+        return InstallLaunchResult.NeedsUnknownSourcesPermission(buildUnknownSourcesSettingsIntent())
       }
 
-      val uri =
-        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
+      val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
       val installIntent =
         Intent(Intent.ACTION_VIEW).apply {
           setDataAndType(uri, "application/vnd.android.package-archive")
-          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
       context.startActivity(installIntent)
       InstallLaunchResult.Launched
@@ -219,34 +255,10 @@ class InAppUpdater(private val context: Context) {
   }
 
   companion object {
-    fun sanitizeOwnerRepo(rawOwner: String, rawRepo: String): Pair<String, String> {
-      val cleanUrlOwnerRepo =
-        rawOwner
-          .trim()
-          .removePrefix("https://github.com/")
-          .removePrefix("http://github.com/")
-          .removePrefix("github.com/")
-          .trim('/')
-      if (cleanUrlOwnerRepo.contains("/")) {
-        val parts = cleanUrlOwnerRepo.split("/").filter { it.isNotBlank() }
-        if (parts.size >= 2) {
-          return parts[0] to parts[1].removeSuffix(".git")
-        }
-      }
-
-      val owner = cleanUrlOwnerRepo.substringAfterLast("/").trim()
-      val repo =
-        rawRepo
-          .trim()
-          .removePrefix("https://github.com/")
-          .removePrefix("http://github.com/")
-          .removePrefix("github.com/")
-          .trim('/')
-          .substringAfterLast("/")
-          .removeSuffix(".git")
-          .trim()
-      return owner to repo
-    }
+    const val GITHUB_OWNER = "YoussefWaliid"
+    const val GITHUB_REPO = "Electrohunt"
+    const val LATEST_RELEASE_API_URL =
+      "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
 
     fun compareSemVer(remote: String, local: String): Int {
       val rParts = remote.substringBefore("-").split(".").map { it.toIntOrNull() ?: 0 }

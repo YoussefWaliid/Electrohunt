@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -26,7 +25,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -36,6 +34,7 @@ import com.example.ui.UpdateDialogState
 import com.example.ui.i18n.LocalAppStrings
 import com.example.updater.ReleaseInfo
 import java.io.File
+import java.util.Locale
 
 @Composable
 fun UpdateDialogHost(
@@ -84,7 +83,7 @@ fun UpdateDialogHost(
     is UpdateDialogState.Available -> {
       val sizeMb =
         if (state.release.apkSizeBytes > 0) {
-          String.format("%.1f MB", state.release.apkSizeBytes / (1024f * 1024f))
+          String.format(Locale.US, "%.1f MB", state.release.apkSizeBytes / (1024f * 1024f))
         } else ""
       AlertDialog(
         onDismissRequest = onDismiss,
@@ -152,6 +151,7 @@ fun UpdateDialogHost(
                 Text(
                   text =
                     String.format(
+                      Locale.US,
                       "%.1f / %.1f MB",
                       state.downloadedBytes / (1024f * 1024f),
                       state.totalBytes / (1024f * 1024f),
@@ -214,7 +214,6 @@ fun UpdateDialogHost(
               runCatching {
                 context.startActivity(state.settingsIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
               }
-              onInstall(state.release, state.apkFile)
             },
             modifier = Modifier.testTag("update_grant_perm_btn"),
           ) {

@@ -55,7 +55,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.EgyptianStore
 import com.example.ui.i18n.LocalAppStrings
-import com.example.ui.theme.FacebookBlue
 import com.example.ui.theme.WhatsAppGreen
 import com.example.util.IntentHelper
 
@@ -92,7 +91,7 @@ fun DirectoryScreen(
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
       Column(modifier = Modifier.fillMaxWidth().widthIn(max = 960.dp)) {
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         Text(
           text = strings.directoryTitle,
           style = MaterialTheme.typography.headlineMedium,
@@ -123,14 +122,14 @@ fun DirectoryScreen(
           columns = if (isWide) GridCells.Fixed(2) else GridCells.Fixed(1),
           verticalArrangement = Arrangement.spacedBy(12.dp),
           horizontalArrangement = Arrangement.spacedBy(12.dp),
-          contentPadding = PaddingValues(bottom = 24.dp),
+          contentPadding = PaddingValues(bottom = 104.dp),
           modifier = Modifier.fillMaxSize().testTag("directory_grid"),
         ) {
           items(filteredStores, key = { it.id }) { store ->
             Card(
               shape = RoundedCornerShape(16.dp),
               colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
               modifier = Modifier.fillMaxWidth().testTag("store_card_${store.id}"),
             ) {
               Column(modifier = Modifier.padding(14.dp)) {
@@ -323,7 +322,10 @@ fun DirectoryScreen(
                   }
                   OutlinedButton(
                     onClick = { IntentHelper.openUrl(context, store.facebookUrl) },
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = FacebookBlue),
+                    colors =
+                      ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                      ),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier.minimumInteractiveComponentSize(),
                   ) {

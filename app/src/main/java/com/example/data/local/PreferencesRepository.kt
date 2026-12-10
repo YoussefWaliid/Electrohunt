@@ -13,10 +13,18 @@ import kotlinx.coroutines.flow.map
 private val Context.dataStore: DataStore<Preferences> by
   preferencesDataStore(name = "electro_compare_prefs")
 
-enum class ThemeMode {
-  SYSTEM,
-  LIGHT,
-  DARK,
+enum class ThemeMode(val isDark: Boolean) {
+  PURE_OLED(true),
+  CARBON_MATTE(true),
+  GRAPHITE_DARK(true),
+  CRISP_LIGHT(false),
+}
+
+enum class AccentColor {
+  MONOCHROME,
+  EMERALD,
+  AMBER,
+  CRIMSON,
 }
 
 enum class AppLanguage {
@@ -25,69 +33,66 @@ enum class AppLanguage {
 }
 
 data class UserPreferences(
-  val themeMode: ThemeMode = ThemeMode.SYSTEM,
+  val themeMode: ThemeMode = ThemeMode.PURE_OLED,
+  val accentColor: AccentColor = AccentColor.MONOCHROME,
   val language: AppLanguage = AppLanguage.ENGLISH,
-  val githubOwner: String = DEFAULT_GITHUB_OWNER,
-  val githubRepo: String = DEFAULT_GITHUB_REPO,
-  val autoCheckUpdates: Boolean = true,
   val remoteStoresUrl: String = "",
   val isGridView: Boolean = false,
+  val activeBomProjectId: String = DEFAULT_BOM_PROJECT_ID,
 ) {
   companion object {
-    const val DEFAULT_GITHUB_OWNER = "YoussefWaliid"
-    const val DEFAULT_GITHUB_REPO = "Electrohunt"
+    const val DEFAULT_BOM_PROJECT_ID = "project_general"
   }
 }
 
 class PreferencesRepository(private val context: Context) {
   private object Keys {
     val THEME_MODE = stringPreferencesKey("theme_mode")
+    val ACCENT_COLOR = stringPreferencesKey("accent_color")
     val LANGUAGE = stringPreferencesKey("language")
-    val GITHUB_OWNER = stringPreferencesKey("github_owner")
-    val GITHUB_REPO = stringPreferencesKey("github_repo")
-    val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
     val REMOTE_STORES_URL = stringPreferencesKey("remote_stores_url")
     val IS_GRID_VIEW = booleanPreferencesKey("is_grid_view")
+    val ACTIVE_BOM_PROJECT_ID = stringPreferencesKey("active_bom_project_id")
   }
 
   val preferencesFlow: Flow<UserPreferences> =
     context.dataStore.data.map { prefs ->
       UserPreferences(
-        themeMode =
-          prefs[Keys.THEME_MODE]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
-            ?: ThemeMode.SYSTEM,
+        themeMode = parseThemeMode(prefs[Keys.THEME_MODE]),
+        accentColor =
+          prefs[Keys.ACCENT_COLOR]?.let { runCatching { AccentColor.valueOf(it) }.getOrNull() }
+            ?: AccentColor.MONOCHROME,
         language =
           prefs[Keys.LANGUAGE]?.let { runCatching { AppLanguage.valueOf(it) }.getOrNull() }
             ?: AppLanguage.ENGLISH,
-        githubOwner =
-          prefs[Keys.GITHUB_OWNER]?.ifBlank { UserPreferences.DEFAULT_GITHUB_OWNER }
-            ?: UserPreferences.DEFAULT_GITHUB_OWNER,
-        githubRepo =
-          prefs[Keys.GITHUB_REPO]?.ifBlank { UserPreferences.DEFAULT_GITHUB_REPO }
-            ?: UserPreferences.DEFAULT_GITHUB_REPO,
-        autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
         remoteStoresUrl = prefs[Keys.REMOTE_STORES_URL] ?: "",
         isGridView = prefs[Keys.IS_GRID_VIEW] ?: false,
+        activeBomProjectId =
+          prefs[Keys.ACTIVE_BOM_PROJECT_ID]?.ifBlank { UserPreferences.DEFAULT_BOM_PROJECT_ID }
+            ?: UserPreferences.DEFAULT_BOM_PROJECT_ID,
       )
     }
+
+  private fun parseThemeMode(raw: String?): ThemeMode {
+    if (raw == null) return ThemeMode.PURE_OLED
+    return when (raw) {
+      "LIGHT" -> ThemeMode.CRISP_LIGHT
+      "DARK",
+      "SYSTEM" -> ThemeMode.PURE_OLED
+      else -> runCatching { ThemeMode.valueOf(raw) }.getOrNull() ?: ThemeMode.PURE_OLED
+    }
+  }
 
   suspend fun setThemeMode(mode: ThemeMode) {
     context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
   }
 
+  suspend fun setAccentColor(accent: AccentColor) {
+    context.dataStore.edit { it[Keys.ACCENT_COLOR] = accent.name }
+  }
+
   suspend fun setLanguage(language: AppLanguage) {
     context.dataStore.edit { it[Keys.LANGUAGE] = language.name }
-  }
-
-  suspend fun setGithubRepoConfig(owner: String, repo: String) {
-    context.dataStore.edit {
-      it[Keys.GITHUB_OWNER] = owner.trim().trim('/')
-      it[Keys.GITHUB_REPO] = repo.trim().trim('/')
-    }
-  }
-
-  suspend fun setAutoCheckUpdates(enabled: Boolean) {
-    context.dataStore.edit { it[Keys.AUTO_CHECK_UPDATES] = enabled }
   }
 
   suspend fun setRemoteStoresUrl(url: String) {
@@ -96,5 +101,9 @@ class PreferencesRepository(private val context: Context) {
 
   suspend fun setGridView(isGrid: Boolean) {
     context.dataStore.edit { it[Keys.IS_GRID_VIEW] = isGrid }
+  }
+
+  suspend fun setActiveBomProjectId(projectId: String) {
+    context.dataStore.edit { it[Keys.ACTIVE_BOM_PROJECT_ID] = projectId }
   }
 }

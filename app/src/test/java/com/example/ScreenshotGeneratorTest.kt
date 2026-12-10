@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.BomItemEntity
+import com.example.data.local.BomProjectEntity
 import com.example.data.local.ThemeMode
 import com.example.data.model.EgyptianStore
 import com.example.data.model.ProductResult
@@ -107,7 +108,7 @@ class ScreenshotGeneratorTest {
 
     composeTestRule.setContent {
       CompositionLocalProvider(LocalAppStrings provides EnglishStrings) {
-        ElectroHuntTheme(themeMode = ThemeMode.DARK) {
+        ElectroHuntTheme(themeMode = ThemeMode.PURE_OLED) {
           Surface(modifier = Modifier.fillMaxSize()) {
             Box(modifier = Modifier.fillMaxSize()) {
               CompareScreen(
@@ -115,7 +116,7 @@ class ScreenshotGeneratorTest {
                 stores = stores,
                 bomIds = setOf("p1", "p6"),
                 searchHistory = emptyList(),
-                themeMode = ThemeMode.DARK,
+                themeMode = ThemeMode.PURE_OLED,
                 isGridView = false,
                 onQueryChange = {},
                 onSearch = {},
@@ -154,7 +155,7 @@ class ScreenshotGeneratorTest {
 
     composeTestRule.setContent {
       CompositionLocalProvider(LocalAppStrings provides EnglishStrings) {
-        ElectroHuntTheme(themeMode = ThemeMode.DARK) {
+        ElectroHuntTheme(themeMode = ThemeMode.PURE_OLED) {
           Surface(modifier = Modifier.fillMaxSize()) {
             Box(modifier = Modifier.fillMaxSize()) {
               CompareScreen(
@@ -162,7 +163,7 @@ class ScreenshotGeneratorTest {
                 stores = stores,
                 bomIds = setOf("p1"),
                 searchHistory = emptyList(),
-                themeMode = ThemeMode.DARK,
+                themeMode = ThemeMode.PURE_OLED,
                 isGridView = true,
                 onQueryChange = {},
                 onSearch = {},
@@ -187,18 +188,22 @@ class ScreenshotGeneratorTest {
   fun generateBomCalculatorScreenshot() {
     val stores = loadStores()
     val products = sampleProducts(stores)
+    val project = BomProjectEntity("project_general", "Graduation Project")
     val bomItems =
       listOf(
-        BomItemEntity.fromProduct(products[1]).copy(quantity = 2),
-        BomItemEntity.fromProduct(products[0]).copy(quantity = 1),
-        BomItemEntity.fromProduct(products[2]).copy(quantity = 1),
+        BomItemEntity.fromProduct(products[1], project.id).copy(quantity = 2),
+        BomItemEntity.fromProduct(products[0], project.id).copy(quantity = 1, isPurchased = true),
+        BomItemEntity.fromProduct(products[2], project.id).copy(quantity = 1),
       )
 
     composeTestRule.setContent {
       CompositionLocalProvider(LocalAppStrings provides EnglishStrings) {
-        ElectroHuntTheme(themeMode = ThemeMode.LIGHT) {
+        ElectroHuntTheme(themeMode = ThemeMode.CRISP_LIGHT) {
           Surface(modifier = Modifier.fillMaxSize()) {
             BomScreen(
+              projects = listOf(project),
+              activeProjectId = project.id,
+              allBomItems = bomItems,
               bomItems = bomItems,
               onUpdateQuantity = { _, _ -> },
               onRemoveItem = {},
@@ -216,7 +221,7 @@ class ScreenshotGeneratorTest {
     val stores = loadStores()
     composeTestRule.setContent {
       CompositionLocalProvider(LocalAppStrings provides EnglishStrings) {
-        ElectroHuntTheme(themeMode = ThemeMode.LIGHT) {
+        ElectroHuntTheme(themeMode = ThemeMode.CRISP_LIGHT) {
           Surface(modifier = Modifier.fillMaxSize()) {
             DirectoryScreen(stores = stores)
           }

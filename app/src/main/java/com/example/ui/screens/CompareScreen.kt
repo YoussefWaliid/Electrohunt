@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -80,6 +81,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.local.BomProjectEntity
 import com.example.data.local.SearchHistoryEntity
 import com.example.data.local.ThemeMode
 import com.example.data.model.EgyptianStore
@@ -87,6 +89,7 @@ import com.example.data.model.ProductResult
 import com.example.data.model.StoreFetchState
 import com.example.data.model.StoreSearchStatus
 import com.example.ui.CompareUiState
+import com.example.ui.components.ProductQuickViewSheet
 import com.example.ui.components.ProductResultCard
 import com.example.ui.components.ShimmerProductPlaceholder
 import com.example.ui.i18n.LocalAppStrings
@@ -100,6 +103,8 @@ fun CompareScreen(
   state: CompareUiState,
   stores: List<EgyptianStore>,
   bomIds: Set<String>,
+  bomProjects: List<BomProjectEntity> = emptyList(),
+  activeBomProjectId: String = "",
   searchHistory: List<SearchHistoryEntity>,
   themeMode: ThemeMode,
   isGridView: Boolean,
@@ -111,6 +116,8 @@ fun CompareScreen(
   onToggleStoreFilter: (String) -> Unit,
   onClearStoreFilters: () -> Unit,
   onToggleBomItem: (ProductResult) -> Unit,
+  onAddProductToProject: (ProductResult, String) -> Unit = { p, _ -> onToggleBomItem(p) },
+  onCreateBomProject: (String) -> Unit = {},
   onDeleteHistory: (String) -> Unit,
   onClearHistory: () -> Unit,
   modifier: Modifier = Modifier,
@@ -119,6 +126,7 @@ fun CompareScreen(
   val keyboardController = LocalSoftwareKeyboardController.current
   var showStoreStatusSheet by remember { mutableStateOf(false) }
   var showStoreFilterSheet by remember { mutableStateOf(false) }
+  var quickViewProduct by remember { mutableStateOf<ProductResult?>(null) }
 
   val lowestInStockId =
     remember(state.filteredResults) {
@@ -189,7 +197,7 @@ fun CompareScreen(
               OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = MaterialTheme.colorScheme.surface,
                 unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                unfocusedBorderColor = MaterialTheme.colorScheme.outline,
               ),
             modifier = Modifier.weight(1f).testTag("search_input"),
           )
@@ -207,7 +215,50 @@ fun CompareScreen(
           }
         }
 
-        // Smooth Filter Bar + Grid/List View Toggle
+        // Quick Recent Search Chips directly below Search Bar when searched
+        if (state.hasSearched && searchHistory.isNotEmpty()) {
+          Row(
+            modifier =
+              Modifier.fillMaxWidth()
+                .padding(top = 6.dp)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            searchHistory.take(6).forEach { entry ->
+              Surface(
+                onClick = {
+                  keyboardController?.hide()
+                  onSearch(entry.query)
+                },
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.testTag("recent_chip_${entry.query}"),
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                ) {
+                  Icon(
+                    imageVector = Icons.Filled.History,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(13.dp),
+                  )
+                  Text(
+                    text = entry.query,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
+                }
+              }
+            }
+          }
+        }
+
+        // Filter Bar + Grid/List View Toggle
         AnimatedVisibility(visible = state.hasSearched) {
           Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
             Row(
@@ -319,6 +370,7 @@ fun CompareScreen(
               Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
               ) {
                 IconButton(
                   onClick = onToggleGridView,
@@ -355,47 +407,9 @@ fun CompareScreen(
         if (!state.hasSearched) {
           LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(bottom = 104.dp),
           ) {
-            item {
-              HeroWorkbenchCard(
-                title = strings.heroTitle,
-                subtitle = strings.heroSubtitle,
-              )
-            }
-
-            item {
-              Text(
-                text = strings.popularComponents,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-              )
-              Spacer(modifier = Modifier.height(8.dp))
-              FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-              ) {
-                POPULAR_CHIPS.forEach { chip ->
-                  AssistChip(
-                    onClick = {
-                      keyboardController?.hide()
-                      onSearch(chip)
-                    },
-                    label = { Text(chip) },
-                    leadingIcon = {
-                      Icon(
-                        imageVector = Icons.Filled.Sensors,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                      )
-                    },
-                    modifier = Modifier.testTag("quick_chip_$chip"),
-                  )
-                }
-              }
-            }
-
             if (searchHistory.isNotEmpty()) {
               item {
                 Row(
@@ -441,6 +455,44 @@ fun CompareScreen(
                 }
               }
             }
+
+            item {
+              HeroWorkbenchCard(
+                title = strings.heroTitle,
+                subtitle = strings.heroSubtitle,
+              )
+            }
+
+            item {
+              Text(
+                text = strings.popularComponents,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+              )
+              Spacer(modifier = Modifier.height(8.dp))
+              FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                POPULAR_CHIPS.forEach { chip ->
+                  AssistChip(
+                    onClick = {
+                      keyboardController?.hide()
+                      onSearch(chip)
+                    },
+                    label = { Text(chip) },
+                    leadingIcon = {
+                      Icon(
+                        imageVector = Icons.Filled.Sensors,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                      )
+                    },
+                    modifier = Modifier.testTag("quick_chip_$chip"),
+                  )
+                }
+              }
+            }
           }
         } else if (state.filteredResults.isEmpty() && !state.isSearching) {
           EmptySearchResultsView(
@@ -452,7 +504,7 @@ fun CompareScreen(
             columns = GridCells.Fixed(gridColumns),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(bottom = 24.dp),
+            contentPadding = PaddingValues(bottom = 104.dp),
             modifier = Modifier.fillMaxSize().testTag("results_grid"),
           ) {
             if (state.isSearching && state.filteredResults.isEmpty()) {
@@ -473,6 +525,7 @@ fun CompareScreen(
                 isSavedInBom = bomIds.contains(product.id),
                 themeMode = themeMode,
                 onToggleBom = { onToggleBomItem(product) },
+                onCardClick = { quickViewProduct = product },
               )
             }
           }
@@ -481,8 +534,26 @@ fun CompareScreen(
     }
   }
 
+  quickViewProduct?.let { selectedProduct ->
+    ProductQuickViewSheet(
+      product = selectedProduct,
+      searchedQuery = state.query,
+      allResults = state.allResults,
+      bomProjects = bomProjects,
+      activeBomProjectId = activeBomProjectId,
+      themeMode = themeMode,
+      onDismiss = { quickViewProduct = null },
+      onSelectProduct = { quickViewProduct = it },
+      onAddToProject = onAddProductToProject,
+      onCreateProject = onCreateBomProject,
+    )
+  }
+
   if (showStoreStatusSheet) {
-    ModalBottomSheet(onDismissRequest = { showStoreStatusSheet = false }) {
+    ModalBottomSheet(
+      onDismissRequest = { showStoreStatusSheet = false },
+      containerColor = MaterialTheme.colorScheme.surface,
+    ) {
       StoreStatusSheetContent(
         statuses = state.storeStatuses,
         isArabic = strings.isArabic,
@@ -493,7 +564,10 @@ fun CompareScreen(
 
   if (showStoreFilterSheet) {
     val searchableStores = stores.filter { it.searchSupported }
-    ModalBottomSheet(onDismissRequest = { showStoreFilterSheet = false }) {
+    ModalBottomSheet(
+      onDismissRequest = { showStoreFilterSheet = false },
+      containerColor = MaterialTheme.colorScheme.surface,
+    ) {
       Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -514,6 +588,7 @@ fun CompareScreen(
               color =
                 if (selected) MaterialTheme.colorScheme.primaryContainer
                 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
               shape = RoundedCornerShape(12.dp),
               modifier = Modifier.fillMaxWidth().clickable { onToggleStoreFilter(store.id) },
             ) {
@@ -555,7 +630,8 @@ private fun HeroWorkbenchCard(title: String, subtitle: String) {
   Card(
     shape = RoundedCornerShape(20.dp),
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     modifier = Modifier.fillMaxWidth(),
   ) {
     Box(modifier = Modifier.fillMaxWidth().height(168.dp)) {
@@ -569,7 +645,7 @@ private fun HeroWorkbenchCard(title: String, subtitle: String) {
         modifier =
           Modifier.fillMaxSize()
             .background(
-              Brush.verticalGradient(colors = listOf(Color.Transparent, Color(0xCC0F172A)))
+              Brush.verticalGradient(colors = listOf(Color(0x22000000), Color(0xE608080A)))
             )
       )
       Column(
