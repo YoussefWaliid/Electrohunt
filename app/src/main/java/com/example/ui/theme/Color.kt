@@ -2,50 +2,49 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Primary Circuit Cobalt / Cyan
-val CircuitBlueLight = Color(0xFF0061A4)
-val CircuitBlueContainerLight = Color(0xFFD1E4FF)
-val OnCircuitBlueContainerLight = Color(0xFF001D36)
+// Electric Cyan / Teal Accents
+val ElectricCyan = Color(0xFF00B4D8)
+val ElectricBlue = Color(0xFF0077B6)
+val ElectricCyanLightContainer = Color(0xFFCAF0F8)
+val OnElectricCyanLightContainer = Color(0xFF03045E)
+val ElectricCyanDarkContainer = Color(0xFF0E4F6E)
+val OnElectricCyanDarkContainer = Color(0xFFE0F7FA)
 
-val CircuitCyanDark = Color(0xFF38BDF8)
-val OnCircuitCyanDark = Color(0xFF003258)
-val CircuitCyanContainerDark = Color(0xFF0C4A6E)
-val OnCircuitCyanContainerDark = Color(0xFFE0F2FE)
+// Secondary Teal
+val TealAccentLight = Color(0xFF0D9488)
+val TealContainerLight = Color(0xFFCCFBF1)
+val OnTealContainerLight = Color(0xFF042F2E)
 
-// Secondary PCB Teal
-val PcbTealLight = Color(0xFF0F766E)
-val PcbTealContainerLight = Color(0xFFCCFBF1)
-val OnPcbTealContainerLight = Color(0xFF042F2E)
+val TealAccentDark = Color(0xFF2DD4BF)
+val TealContainerDark = Color(0xFF134E4A)
+val OnTealContainerDark = Color(0xFFCCFBF1)
 
-val PcbTealDark = Color(0xFF2DD4BF)
-val PcbTealContainerDark = Color(0xFF115E59)
-val OnPcbTealContainerDark = Color(0xFFCCFBF1)
+// Tertiary Amber Accent (Lowest Price Highlights)
+val AmberLight = Color(0xFFD97706)
+val AmberContainerLight = Color(0xFFFEF3C7)
+val OnAmberContainerLight = Color(0xFF451A03)
 
-// Tertiary Copper / Amber Accent
-val CopperAmberLight = Color(0xFFB45309)
-val CopperAmberContainerLight = Color(0xFFFEF3C7)
-val OnCopperAmberContainerLight = Color(0xFF451A03)
+val AmberDark = Color(0xFFFBBF24)
+val AmberContainerDark = Color(0xFF78350F)
+val OnAmberContainerDark = Color(0xFFFEF3C7)
 
-val CopperAmberDark = Color(0xFFFBBF24)
-val CopperAmberContainerDark = Color(0xFF78350F)
-val OnCopperAmberContainerDark = Color(0xFFFEF3C7)
+// Light Mode Crisp Surfaces
+val CrispBackgroundLight = Color(0xFFF8FAFC)
+val CrispSurfaceLight = Color(0xFFFFFFFF)
+val CrispSurfaceVariantLight = Color(0xFFF1F5F9)
+val CrispOutlineLight = Color(0xFFCBD5E1)
+val CrispOnSurfaceLight = Color(0xFF0F172A)
+val CrispOnSurfaceVariantLight = Color(0xFF475569)
 
-// Surfaces
-val LabBackgroundLight = Color(0xFFF5F7FB)
-val LabSurfaceLight = Color(0xFFFFFFFF)
-val LabSurfaceVariantLight = Color(0xFFE8EEF5)
-val LabOutlineLight = Color(0xFFCBD5E1)
-val LabOnSurfaceLight = Color(0xFF0F172A)
-val LabOnSurfaceVariantLight = Color(0xFF475569)
+// Dark Mode Deep Slate Surfaces
+val DeepSlateBackgroundDark = Color(0xFF0F172A)
+val DeepSlateSurfaceDark = Color(0xFF1E293B)
+val DeepSlateSurfaceVariantDark = Color(0xFF283548)
+val DeepSlateOutlineDark = Color(0xFF334155)
+val DeepSlateOnSurfaceDark = Color(0xFFF8FAFC)
+val DeepSlateOnSurfaceVariantDark = Color(0xFF94A3B8)
 
-val SlateBackgroundDark = Color(0xFF0B111E)
-val SlateSurfaceDark = Color(0xFF131C2E)
-val SlateSurfaceVariantDark = Color(0xFF1E293B)
-val SlateOutlineDark = Color(0xFF334155)
-val SlateOnSurfaceDark = Color(0xFFF1F5F9)
-val SlateOnSurfaceVariantDark = Color(0xFF94A3B8)
-
-// Semantic Stock & Action Colors
+// Semantic Stock & Social Action Colors
 val InStockGreenLight = Color(0xFF059669)
 val InStockGreenBgLight = Color(0xFFD1FAE5)
 val InStockGreenDark = Color(0xFF34D399)

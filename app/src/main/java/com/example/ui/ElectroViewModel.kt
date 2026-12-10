@@ -65,6 +65,7 @@ sealed interface UpdateDialogState {
 data class CompareUiState(
   val query: String = "",
   val inStockOnly: Boolean = false,
+  val sortLowestPriceFirst: Boolean = true,
   val selectedStoreIds: Set<String> = emptySet(),
   val allResults: List<ProductResult> = emptyList(),
   val filteredResults: List<ProductResult> = emptyList(),
@@ -172,7 +173,7 @@ class ElectroViewModel(application: Application) : AndroidViewModel(application)
           if (emission.products.isNotEmpty()) {
             accumulated.addAll(emission.products)
           }
-          val sorted = sortResults(accumulated)
+          val sorted = sortResults(accumulated, _compareState.value.sortLowestPriceFirst)
           _compareState.update { state ->
             state.copy(
               allResults = sorted,
@@ -217,12 +218,41 @@ class ElectroViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
-  private fun sortResults(items: List<ProductResult>): List<ProductResult> {
-    return items.sortedWith(
-      compareBy<ProductResult> { it.priceEgp == null }
-        .thenBy { it.priceEgp ?: Double.MAX_VALUE }
-        .thenByDescending { it.inStock }
-    )
+  fun toggleSortLowestPrice() {
+    _compareState.update { state ->
+      val nextLowest = !state.sortLowestPriceFirst
+      val resorted = sortResults(state.allResults, nextLowest)
+      state.copy(
+        sortLowestPriceFirst = nextLowest,
+        allResults = resorted,
+        filteredResults = applyFilters(resorted, state.inStockOnly, state.selectedStoreIds),
+      )
+    }
+  }
+
+  fun toggleGridView() {
+    viewModelScope.launch {
+      prefsRepository.setGridView(!preferences.value.isGridView)
+    }
+  }
+
+  private fun sortResults(
+    items: List<ProductResult>,
+    lowestPriceFirst: Boolean = true,
+  ): List<ProductResult> {
+    return if (lowestPriceFirst) {
+      items.sortedWith(
+        compareBy<ProductResult> { it.priceEgp == null }
+          .thenBy { it.priceEgp ?: Double.MAX_VALUE }
+          .thenByDescending { it.inStock }
+      )
+    } else {
+      items.sortedWith(
+        compareByDescending<ProductResult> { it.inStock }
+          .thenBy { it.store.nameEn }
+          .thenBy { it.priceEgp ?: Double.MAX_VALUE }
+      )
+    }
   }
 
   private fun applyFilters(

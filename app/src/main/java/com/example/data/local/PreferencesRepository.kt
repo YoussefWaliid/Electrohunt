@@ -31,6 +31,7 @@ data class UserPreferences(
   val githubRepo: String = "ElectroHunt",
   val autoCheckUpdates: Boolean = true,
   val remoteStoresUrl: String = "",
+  val isGridView: Boolean = false,
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -41,6 +42,7 @@ class PreferencesRepository(private val context: Context) {
     val GITHUB_REPO = stringPreferencesKey("github_repo")
     val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
     val REMOTE_STORES_URL = stringPreferencesKey("remote_stores_url")
+    val IS_GRID_VIEW = booleanPreferencesKey("is_grid_view")
   }
 
   val preferencesFlow: Flow<UserPreferences> =
@@ -57,6 +59,7 @@ class PreferencesRepository(private val context: Context) {
           prefs[Keys.GITHUB_REPO]?.ifBlank { "ElectroHunt" } ?: "ElectroHunt",
         autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
         remoteStoresUrl = prefs[Keys.REMOTE_STORES_URL] ?: "",
+        isGridView = prefs[Keys.IS_GRID_VIEW] ?: false,
       )
     }
 
@@ -81,5 +84,9 @@ class PreferencesRepository(private val context: Context) {
 
   suspend fun setRemoteStoresUrl(url: String) {
     context.dataStore.edit { it[Keys.REMOTE_STORES_URL] = url.trim() }
+  }
+
+  suspend fun setGridView(isGrid: Boolean) {
+    context.dataStore.edit { it[Keys.IS_GRID_VIEW] = isGrid }
   }
 }

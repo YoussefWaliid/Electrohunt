@@ -5,6 +5,7 @@ import com.example.updater.InAppUpdater
 import java.io.File
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -24,7 +25,7 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun bundledStoresJson_parsesAllEgyptianStores() {
+  fun bundledStoresJson_containsOnly12VerifiedSearchableStores() {
     val file =
       listOf(
         File("src/main/assets/stores.json"),
@@ -32,8 +33,28 @@ class ExampleUnitTest {
       ).first { it.exists() }
 
     val stores = json.decodeFromString<List<EgyptianStore>>(file.readText())
-    assertTrue(stores.size >= 18)
-    assertTrue(stores.any { it.id == "microohm" && it.searchSupported })
-    assertTrue(stores.any { it.id == "nekhely" && !it.searchSupported })
+    assertEquals(12, stores.size)
+    assertTrue(stores.all { it.searchSupported })
+
+    val expectedIds =
+      setOf(
+        "microohm",
+        "ram",
+        "future",
+        "free",
+        "makers",
+        "ampere",
+        "uge",
+        "lampatronics",
+        "most",
+        "mtm",
+        "nekhely",
+        "hdelectronics",
+      )
+    assertEquals(expectedIds, stores.map { it.id }.toSet())
+
+    val removedIds =
+      setOf("electropi", "robotech", "electronicshopeg", "dotelectronics", "ecomponents", "majd", "fablab")
+    assertFalse(stores.any { it.id in removedIds })
   }
 }

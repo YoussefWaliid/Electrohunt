@@ -20,12 +20,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
@@ -53,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.BomItemEntity
 import com.example.ui.i18n.LocalAppStrings
+import com.example.ui.theme.FacebookBlue
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.WhatsAppGreen
 import com.example.util.IntentHelper
@@ -240,7 +242,7 @@ fun BomScreen(
             Card(
               shape = RoundedCornerShape(16.dp),
               colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
               modifier = Modifier.fillMaxWidth().testTag("bom_item_${item.id}"),
             ) {
               Column(modifier = Modifier.padding(14.dp)) {
@@ -352,7 +354,7 @@ fun BomScreen(
                       IntentHelper.openMaps(
                         context,
                         item.mapsUrl,
-                        "${item.storeNameEn} ${item.storeAreaEn}",
+                        item.storeAddressEn.ifBlank { "${item.storeNameEn} ${item.storeAreaEn}" },
                       )
                     },
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
@@ -384,12 +386,26 @@ fun BomScreen(
                     modifier = Modifier.minimumInteractiveComponentSize(),
                   ) {
                     Icon(
-                      Icons.Filled.Chat,
+                      Icons.AutoMirrored.Filled.Chat,
                       contentDescription = null,
                       modifier = Modifier.size(14.dp),
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(strings.whatsapp, style = MaterialTheme.typography.labelMedium)
+                  }
+                  OutlinedButton(
+                    onClick = { IntentHelper.openUrl(context, item.facebookUrl) },
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = FacebookBlue),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.minimumInteractiveComponentSize(),
+                  ) {
+                    Icon(
+                      Icons.Filled.Public,
+                      contentDescription = null,
+                      modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(strings.facebook, style = MaterialTheme.typography.labelMedium)
                   }
                 }
               }

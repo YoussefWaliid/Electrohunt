@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 
 @Database(
   entities = [BomItemEntity::class, SearchHistoryEntity::class],
-  version = 1,
+  version = 2,
   exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -25,6 +25,7 @@ abstract class AppDatabase : RoomDatabase() {
                 AppDatabase::class.java,
                 "electro_compare.db",
               )
+              .fallbackToDestructiveMigration(dropAllTables = true)
               .build()
               .also { INSTANCE = it }
         }

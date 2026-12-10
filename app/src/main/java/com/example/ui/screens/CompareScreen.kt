@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
@@ -32,9 +31,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sensors
@@ -86,6 +88,7 @@ import com.example.data.model.StoreFetchState
 import com.example.data.model.StoreSearchStatus
 import com.example.ui.CompareUiState
 import com.example.ui.components.ProductResultCard
+import com.example.ui.components.ShimmerProductPlaceholder
 import com.example.ui.i18n.LocalAppStrings
 
 private val POPULAR_CHIPS =
@@ -99,9 +102,12 @@ fun CompareScreen(
   bomIds: Set<String>,
   searchHistory: List<SearchHistoryEntity>,
   themeMode: ThemeMode,
+  isGridView: Boolean,
   onQueryChange: (String) -> Unit,
   onSearch: (String?) -> Unit,
   onToggleInStockOnly: () -> Unit,
+  onToggleSortLowestPrice: () -> Unit,
+  onToggleGridView: () -> Unit,
   onToggleStoreFilter: (String) -> Unit,
   onClearStoreFilters: () -> Unit,
   onToggleBomItem: (ProductResult) -> Unit,
@@ -116,19 +122,30 @@ fun CompareScreen(
 
   val lowestInStockId =
     remember(state.filteredResults) {
-      state.filteredResults.firstOrNull { it.inStock && it.priceEgp != null }?.id
+      state.filteredResults
+        .filter { it.inStock && it.priceEgp != null }
+        .minByOrNull { it.priceEgp ?: Double.MAX_VALUE }
+        ?.id
     }
 
   BoxWithConstraints(modifier = modifier.fillMaxSize()) {
     val isWide = maxWidth >= 700.dp
+    val gridColumns =
+      when {
+        isGridView && isWide -> 3
+        isGridView -> 2
+        isWide -> 2
+        else -> 1
+      }
 
     Column(
       modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      Column(modifier = Modifier.fillMaxWidth().widthIn(max = 960.dp)) {
-        // Search Bar
-        Spacer(modifier = Modifier.height(8.dp))
+      Column(modifier = Modifier.fillMaxWidth().widthIn(max = 980.dp)) {
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // Modern Rounded Search Header
         Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
@@ -171,6 +188,7 @@ fun CompareScreen(
               OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = MaterialTheme.colorScheme.surface,
                 unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
               ),
             modifier = Modifier.weight(1f).testTag("search_input"),
           )
@@ -188,76 +206,117 @@ fun CompareScreen(
           }
         }
 
-        // Filters & Live Store Status Bar (shown after search starts)
+        // Smooth Filter Bar + Grid/List View Toggle
         AnimatedVisibility(visible = state.hasSearched) {
           Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
             Row(
-              modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              modifier = Modifier.fillMaxWidth(),
               verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-              FilterChip(
-                selected = state.inStockOnly,
-                onClick = onToggleInStockOnly,
-                label = { Text(strings.inStockOnly) },
-                leadingIcon =
-                  if (state.inStockOnly) {
-                    {
+              Row(
+                modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                FilterChip(
+                  selected = state.inStockOnly,
+                  onClick = onToggleInStockOnly,
+                  label = { Text(strings.inStockOnly) },
+                  leadingIcon =
+                    if (state.inStockOnly) {
+                      {
+                        Icon(
+                          imageVector = Icons.Filled.Check,
+                          contentDescription = null,
+                          modifier = Modifier.size(16.dp),
+                        )
+                      }
+                    } else null,
+                  modifier = Modifier.testTag("filter_in_stock_chip"),
+                )
+
+                FilterChip(
+                  selected = state.sortLowestPriceFirst,
+                  onClick = onToggleSortLowestPrice,
+                  label = { Text(strings.sortLowestPrice) },
+                  leadingIcon = {
+                    Icon(
+                      imageVector = Icons.Filled.ArrowDownward,
+                      contentDescription = null,
+                      modifier = Modifier.size(15.dp),
+                    )
+                  },
+                  modifier = Modifier.testTag("filter_lowest_price_chip"),
+                )
+
+                FilterChip(
+                  selected = state.selectedStoreIds.isNotEmpty(),
+                  onClick = { showStoreFilterSheet = true },
+                  label = {
+                    val countLabel =
+                      if (state.selectedStoreIds.isEmpty()) strings.allStores
+                      else "${strings.filterByStore} (${state.selectedStoreIds.size})"
+                    Text(countLabel)
+                  },
+                  leadingIcon = {
+                    Icon(
+                      imageVector = Icons.Filled.FilterList,
+                      contentDescription = null,
+                      modifier = Modifier.size(16.dp),
+                    )
+                  },
+                  modifier = Modifier.testTag("filter_stores_chip"),
+                )
+
+                val respondedCount =
+                  state.storeStatuses.count { it.state != StoreFetchState.LOADING }
+                val totalCount = state.storeStatuses.size
+                AssistChip(
+                  onClick = { showStoreStatusSheet = true },
+                  label = {
+                    Text(
+                      "$respondedCount/$totalCount ${strings.storesResponded} • ${state.filteredResults.size} ${strings.resultsFound}"
+                    )
+                  },
+                  leadingIcon = {
+                    if (state.isSearching) {
+                      CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(14.dp),
+                      )
+                    } else {
                       Icon(
-                        imageVector = Icons.Filled.Check,
+                        imageVector = Icons.Outlined.Info,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp),
                       )
                     }
-                  } else null,
-                modifier = Modifier.testTag("filter_in_stock_chip"),
-              )
+                  },
+                  modifier = Modifier.testTag("store_status_chip"),
+                )
+              }
 
-              FilterChip(
-                selected = state.selectedStoreIds.isNotEmpty(),
-                onClick = { showStoreFilterSheet = true },
-                label = {
-                  val countLabel =
-                    if (state.selectedStoreIds.isEmpty()) strings.allStores
-                    else "${strings.filterByStore} (${state.selectedStoreIds.size})"
-                  Text(countLabel)
-                },
-                leadingIcon = {
+              // Grid / List View Toggle Button
+              Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(12.dp),
+              ) {
+                IconButton(
+                  onClick = onToggleGridView,
+                  modifier =
+                    Modifier.minimumInteractiveComponentSize().testTag("view_mode_toggle"),
+                ) {
                   Icon(
-                    imageVector = Icons.Filled.FilterList,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
+                    imageVector =
+                      if (isGridView) Icons.AutoMirrored.Filled.ViewList
+                      else Icons.Filled.GridView,
+                    contentDescription =
+                      if (isGridView) strings.switchToListView else strings.switchToGridView,
+                    tint = MaterialTheme.colorScheme.primary,
                   )
-                },
-                modifier = Modifier.testTag("filter_stores_chip"),
-              )
-
-              val respondedCount =
-                state.storeStatuses.count { it.state != StoreFetchState.LOADING }
-              val totalCount = state.storeStatuses.size
-              AssistChip(
-                onClick = { showStoreStatusSheet = true },
-                label = {
-                  Text(
-                    "$respondedCount/$totalCount ${strings.storesResponded} • ${state.filteredResults.size} ${strings.resultsFound}"
-                  )
-                },
-                leadingIcon = {
-                  if (state.isSearching) {
-                    CircularProgressIndicator(
-                      strokeWidth = 2.dp,
-                      modifier = Modifier.size(14.dp),
-                    )
-                  } else {
-                    Icon(
-                      imageVector = Icons.Outlined.Info,
-                      contentDescription = null,
-                      modifier = Modifier.size(16.dp),
-                    )
-                  }
-                },
-                modifier = Modifier.testTag("store_status_chip"),
-              )
+                }
+              }
             }
 
             if (state.isSearching && state.storeStatuses.isNotEmpty()) {
@@ -372,26 +431,15 @@ fun CompareScreen(
           )
         } else {
           LazyVerticalGrid(
-            columns = if (isWide) GridCells.Fixed(2) else GridCells.Fixed(1),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            columns = GridCells.Fixed(gridColumns),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(bottom = 24.dp),
             modifier = Modifier.fillMaxSize().testTag("results_grid"),
           ) {
             if (state.isSearching && state.filteredResults.isEmpty()) {
-              item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(
-                  modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
-                  horizontalAlignment = Alignment.CenterHorizontally,
-                  verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                  CircularProgressIndicator()
-                  Text(
-                    text = strings.searchingStores,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                }
+              items(if (isGridView) 6 else 4) {
+                ShimmerProductPlaceholder(isGrid = isGridView)
               }
             }
 
@@ -401,6 +449,8 @@ fun CompareScreen(
             ) { _, product ->
               ProductResultCard(
                 product = product,
+                searchedQuery = state.query,
+                isGridView = isGridView,
                 isLowestPrice = product.id == lowestInStockId,
                 isSavedInBom = bomIds.contains(product.id),
                 themeMode = themeMode,
@@ -447,8 +497,7 @@ fun CompareScreen(
                 if (selected) MaterialTheme.colorScheme.primaryContainer
                 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
               shape = RoundedCornerShape(12.dp),
-              modifier =
-                Modifier.fillMaxWidth().clickable { onToggleStoreFilter(store.id) },
+              modifier = Modifier.fillMaxWidth().clickable { onToggleStoreFilter(store.id) },
             ) {
               Row(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -486,25 +535,23 @@ fun CompareScreen(
 @Composable
 private fun HeroWorkbenchCard(title: String, subtitle: String) {
   Card(
-    shape = RoundedCornerShape(22.dp),
+    shape = RoundedCornerShape(20.dp),
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     modifier = Modifier.fillMaxWidth(),
   ) {
-    Box(modifier = Modifier.fillMaxWidth().height(172.dp)) {
+    Box(modifier = Modifier.fillMaxWidth().height(168.dp)) {
       Image(
         painter = painterResource(id = R.drawable.img_circuit_hero),
         contentDescription = title,
         contentScale = ContentScale.Crop,
-        modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)),
+        modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(20.dp)),
       )
       Box(
         modifier =
           Modifier.fillMaxSize()
             .background(
-              Brush.verticalGradient(
-                colors = listOf(Color.Transparent, Color(0xCC09111E))
-              )
+              Brush.verticalGradient(colors = listOf(Color.Transparent, Color(0xCC0F172A)))
             )
       )
       Column(
@@ -611,8 +658,7 @@ private fun StoreStatusSheetContent(
           }
           Spacer(modifier = Modifier.width(8.dp))
           Text(
-            text =
-              if (item.elapsedMs > 0) "$statusLabel • ${item.elapsedMs}ms" else statusLabel,
+            text = if (item.elapsedMs > 0) "$statusLabel • ${item.elapsedMs}ms" else statusLabel,
             style = MaterialTheme.typography.labelMedium,
             color = statusColor,
           )

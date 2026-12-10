@@ -1,4 +1,4 @@
-name: Build Signed Release APK
+name: Build Signed Release APK & Screenshots
 
 on:
   push:
@@ -13,12 +13,47 @@ permissions:
   actions: write
 
 jobs:
+  generate_screenshots:
+    runs-on: ubuntu-latest
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Render Compose UI screenshots via Robolectric
+        run: ./gradlew :app:testDebugUnitTest --tests "com.example.ScreenshotGeneratorTest" --no-daemon
+
+      - name: Commit updated screenshots
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshots/*.png
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update in-app Compose screenshots [skip ci]"
+            git push
+          fi
+
   build_release:
+    needs: generate_screenshots
+    if: always() && (needs.generate_screenshots.result == 'success' || needs.generate_screenshots.result == 'skipped')
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -55,7 +90,7 @@ jobs:
             if gh secret set KEYSTORE_BASE64 --body "$KEYSTORE_B64"; then
               echo "Saved KEYSTORE_BASE64 to repository secrets."
             else
-              echo "::warning::Could not write KEYSTORE_BASE64 via GITHUB_TOKEN (GitHub blocks secret writes from default GITHUB_TOKEN). Add a PAT as REPO_SECRETS_TOKEN or save KEYSTORE_BASE64 once for persistent updates."
+              echo "::warning::Could not write KEYSTORE_BASE64 via GITHUB_TOKEN. Add a PAT as REPO_SECRETS_TOKEN or save KEYSTORE_BASE64 once for persistent updates."
             fi
           else
             echo "Decoding existing KEYSTORE_BASE64 secret..."

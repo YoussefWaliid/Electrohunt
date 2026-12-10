@@ -22,12 +22,13 @@ object IntentHelper {
       }
   }
 
-  fun openMaps(context: Context, mapsUrl: String, fallbackQuery: String) {
+  fun openMaps(context: Context, mapsUrl: String, exactAddress: String) {
+    val encodedAddress = URLEncoder.encode(exactAddress, StandardCharsets.UTF_8.name())
     val target =
-      mapsUrl.ifBlank {
-        "https://www.google.com/maps/search/?api=1&query=${
-          URLEncoder.encode(fallbackQuery, StandardCharsets.UTF_8.name())
-        }"
+      if (exactAddress.isNotBlank()) {
+        "https://www.google.com/maps/search/?api=1&query=$encodedAddress"
+      } else {
+        mapsUrl
       }
     openUrl(context, target)
   }
@@ -35,21 +36,21 @@ object IntentHelper {
   fun openWhatsApp(
     context: Context,
     phoneNumber: String,
-    productTitle: String?,
+    componentName: String?,
     isArabic: Boolean,
   ) {
     val cleanNumber = phoneNumber.replace("+", "").replace(" ", "").replace("-", "")
     if (cleanNumber.isBlank()) return
     val message =
       when {
-        productTitle.isNullOrBlank() && isArabic ->
+        componentName.isNullOrBlank() && isArabic ->
           "السلام عليكم، أود الاستفسار عن توفر بعض القطع الإلكترونية لديكم."
-        productTitle.isNullOrBlank() ->
+        componentName.isNullOrBlank() ->
           "Hello, I would like to inquire about electronic component availability."
         isArabic ->
-          "السلام عليكم، هل متوفر لديكم هذا المنتج: $productTitle ؟ وما السعر الحالي؟"
+          "السلام عليكم، هل متوفر لديكم هذا المنتج: $componentName ؟ وما السعر الحالي؟"
         else ->
-          "Hello, is \"$productTitle\" currently in stock, and what is the current price?"
+          "Hello, is \"$componentName\" currently in stock, and what is the current price?"
       }
     val encodedMsg = URLEncoder.encode(message, StandardCharsets.UTF_8.name())
     openUrl(context, "https://wa.me/$cleanNumber?text=$encodedMsg")

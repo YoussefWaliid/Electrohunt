@@ -21,10 +21,11 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
@@ -127,9 +128,9 @@ fun DirectoryScreen(
         ) {
           items(filteredStores, key = { it.id }) { store ->
             Card(
-              shape = RoundedCornerShape(18.dp),
+              shape = RoundedCornerShape(16.dp),
               colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
               modifier = Modifier.fillMaxWidth().testTag("store_card_${store.id}"),
             ) {
               Column(modifier = Modifier.padding(14.dp)) {
@@ -216,6 +217,26 @@ fun DirectoryScreen(
                   }
                 }
 
+                if (store.phone.isNotBlank()) {
+                  Spacer(modifier = Modifier.height(4.dp))
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Filled.Phone,
+                      contentDescription = null,
+                      tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                      modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                      text = store.phone,
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                }
+
                 if (store.categoryTags.isNotEmpty()) {
                   Spacer(modifier = Modifier.height(8.dp))
                   FlowRow(
@@ -261,7 +282,7 @@ fun DirectoryScreen(
                       IntentHelper.openMaps(
                         context,
                         store.mapsUrl,
-                        "${store.nameEn} ${store.areaEn}",
+                        store.addressEn,
                       )
                     },
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
@@ -293,7 +314,7 @@ fun DirectoryScreen(
                     modifier = Modifier.minimumInteractiveComponentSize(),
                   ) {
                     Icon(
-                      Icons.Filled.Chat,
+                      Icons.AutoMirrored.Filled.Chat,
                       contentDescription = null,
                       modifier = Modifier.size(15.dp),
                     )

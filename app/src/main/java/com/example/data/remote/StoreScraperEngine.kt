@@ -43,7 +43,7 @@ class StoreScraperEngine {
   fun searchConcurrently(
     query: String,
     stores: List<EgyptianStore>,
-    timeoutPerStoreMs: Long = 9_500L,
+    timeoutPerStoreMs: Long = 10_000L,
   ): Flow<StoreBatchEmission> = channelFlow {
     val cleanQuery = query.trim()
     if (cleanQuery.isBlank()) return@channelFlow
@@ -109,35 +109,58 @@ class StoreScraperEngine {
     withContext(Dispatchers.IO) {
       try {
         val encoded = URLEncoder.encode(query, StandardCharsets.UTF_8.name())
+        val baseUrl = store.websiteUrl.trimEnd('/')
 
-        if (
-          store.searchType == StoreSearchType.WOOCOMMERCE &&
-            store.apiEndpointTemplate.isNotBlank()
-        ) {
-          val apiUrl = store.apiEndpointTemplate.replace("{query}", encoded)
-          val apiItems = tryWooCommerceStoreApi(apiUrl, store)
-          if (apiItems != null) {
-            return@withContext Result.success(apiItems)
+        // 1. WooCommerce Store API v1 (fast structured JSON)
+        val wooApiUrl =
+          store.apiEndpointTemplate.ifBlank {
+            "$baseUrl/wp-json/wc/store/v1/products?search=$encoded&per_page=15"
+          }.replace("{query}", encoded)
+
+        if (store.searchType == StoreSearchType.WOOCOMMERCE) {
+          val wooItems = tryWooCommerceStoreApi(wooApiUrl, store)
+          if (wooItems != null) {
+            return@withContext Result.success(wooItems)
           }
         }
 
-        if (store.searchType == StoreSearchType.SHOPIFY && store.apiEndpointTemplate.isNotBlank()) {
-          val shopifyUrl = store.apiEndpointTemplate.replace("{query}", encoded)
-          val shopifyItems = tryShopifyJson(shopifyUrl, store)
-          if (shopifyItems != null) {
-            return@withContext Result.success(shopifyItems)
-          }
+        // 2. Shopify Predictive Search JSON
+        val shopifyUrl = "$baseUrl/search/suggest.json?q=$encoded&resources[type]=product&resources[limit]=15"
+        val shopifyItems = tryShopifyJson(shopifyUrl, store)
+        if (shopifyItems != null) {
+          return@withContext Result.success(shopifyItems)
         }
 
-        // Fallback to HTML scraping via Jsoup (supports WooCommerce, OpenCart, PrestaShop, Shopify)
-        val htmlUrl =
-          if (store.searchUrlTemplate.isNotBlank()) {
-            store.searchUrlTemplate.replace("{query}", encoded)
+        // 3. HTML scraping across WooCommerce / OpenCart / PrestaShop / Shopify / Custom search templates
+        val candidateSearchUrls =
+          listOf(
+              store.searchUrlTemplate.replace("{query}", encoded),
+              "$baseUrl/?s=$encoded&post_type=product",
+              "$baseUrl/search?q=$encoded",
+              "$baseUrl/index.php?route=product/search&search=$encoded",
+              "$baseUrl/search?controller=search&s=$encoded",
+            )
+            .filter { it.isNotBlank() }
+            .distinct()
+
+        var lastError: Throwable? = null
+        for (searchUrl in candidateSearchUrls) {
+          val attempt = runCatching { scrapeHtmlSearch(searchUrl, store) }
+          val items = attempt.getOrNull()
+          if (items != null && items.isNotEmpty()) {
+            return@withContext Result.success(items)
+          }
+          if (attempt.isSuccess) {
+            // Valid HTML response with 0 items on primary search endpoint: return empty cleanly
+            if (searchUrl == candidateSearchUrls.first()) {
+              return@withContext Result.success(emptyList())
+            }
           } else {
-            "${store.websiteUrl.trimEnd('/')}/?s=$encoded&post_type=product"
+            lastError = attempt.exceptionOrNull()
           }
-        val htmlItems = scrapeHtmlSearch(htmlUrl, store)
-        Result.success(htmlItems)
+        }
+
+        if (lastError != null) Result.failure(lastError) else Result.success(emptyList())
       } catch (ce: CancellationException) {
         throw ce
       } catch (e: Exception) {
@@ -257,9 +280,13 @@ class StoreScraperEngine {
       listOf(
         "ul.products li.product",
         "div.products div.product-grid-item",
+        ".wd-product",
         "div.product-layout",
+        "div.product-thumb",
         "article.product-miniature",
         "div.product-small",
+        ".card-wrapper",
+        ".product-card",
         ".product-item",
         ".type-product",
       )
@@ -277,19 +304,21 @@ class StoreScraperEngine {
     elements.take(16).forEachIndexed { idx, el ->
       val titleEl =
         el.selectFirst(
-          ".woocommerce-loop-product__title, h2.product-title a, h3.product-title a, .wd-entities-title a, .name a, h4 a, h2 a, h3 a, .product-title"
+          ".woocommerce-loop-product__title, h2.product-title a, h3.product-title a, .wd-entities-title a, .caption h4 a, .name a, .product-title a, h4 a, h2 a, h3 a, .product-title, .card__heading a"
         )
       val title = titleEl?.text()?.trim().orEmpty()
       if (title.isBlank()) return@forEachIndexed
 
       val linkEl =
         el.selectFirst(
-          "a.woocommerce-LoopProduct-link, .wd-entities-title a, h2 a, h3 a, h4 a, .name a, a[href]"
+          "a.woocommerce-LoopProduct-link, .wd-entities-title a, .caption h4 a, h2 a, h3 a, h4 a, .name a, .card__heading a, a[href]"
         )
       val productHref = linkEl?.absUrl("href")?.ifBlank { linkEl.attr("href") }.orEmpty()
 
       val priceText =
-        el.selectFirst(".price ins .amount, .price .amount, .price, .product-price, .money")
+        el.selectFirst(
+            ".price ins .amount, .price .amount, .price-new, .price, .product-price, .money, .price-item--regular"
+          )
           ?.text()
           .orEmpty()
       val parsedPrice = parseEgpPrice(priceText)
@@ -299,7 +328,11 @@ class StoreScraperEngine {
         imgEl
           ?.let { img ->
             img.attr("data-src").ifBlank {
-              img.attr("data-lazy-src").ifBlank { img.absUrl("src").ifBlank { img.attr("src") } }
+              img.attr("data-lazy-src").ifBlank {
+                img.attr("data-srcset").substringBefore(" ").ifBlank {
+                  img.absUrl("src").ifBlank { img.attr("src") }
+                }
+              }
             }
           }
           ?.takeIf { !it.startsWith("data:image") }
@@ -309,9 +342,11 @@ class StoreScraperEngine {
       val isOutOfStock =
         classNames.contains("outofstock") ||
           classNames.contains("out-of-stock") ||
+          classNames.contains("sold-out") ||
           fullText.contains("out of stock") ||
           fullText.contains("غير متوفر") ||
           fullText.contains("نفدت الكمية") ||
+          fullText.contains("نفذت الكمية") ||
           fullText.contains("sold out")
 
       results.add(

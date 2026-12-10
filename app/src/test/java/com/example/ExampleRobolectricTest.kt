@@ -23,11 +23,12 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `store catalog json parses all Egyptian stores`() = runTest {
+  fun `store catalog json parses all 12 verified stores`() = runTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val stores = StoreCatalogLoader(context).loadStores()
-    assertTrue(stores.size >= 18)
-    assertTrue(stores.any { it.id == "microohm" })
-    assertTrue(stores.any { it.id == "nekhely" && !it.searchSupported })
+    assertEquals(12, stores.size)
+    assertTrue(stores.all { it.searchSupported })
+    assertTrue(stores.any { it.id == "hdelectronics" })
+    assertTrue(stores.any { it.id == "nekhely" && it.websiteUrl == "https://nekhely.store" })
   }
 }
