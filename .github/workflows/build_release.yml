@@ -1,4 +1,4 @@
-name: Build Signed Release APK & Screenshots
+name: Build Signed Release APK
 
 on:
   push:
@@ -13,40 +13,7 @@ permissions:
   actions: write
 
 jobs:
-  generate_screenshots:
-    runs-on: ubuntu-latest
-    if: "!contains(github.event.head_commit.message, '[skip ci]')"
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-          cache: gradle
-
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
-
-      - name: Render Compose UI screenshots via Robolectric
-        run: ./gradlew :app:testDebugUnitTest --tests "com.example.ScreenshotGeneratorTest" --no-daemon
-
-      - name: Commit updated screenshots
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add docs/screenshots/*.png
-          if ! git diff --cached --quiet; then
-            git commit -m "chore: update in-app Compose screenshots [skip ci]"
-            git push
-          fi
-
   build_release:
-    needs: generate_screenshots
-    if: always() && (needs.generate_screenshots.result == 'success' || needs.generate_screenshots.result == 'skipped')
     runs-on: ubuntu-latest
 
     steps:
@@ -61,6 +28,20 @@ jobs:
           distribution: temurin
           java-version: "17"
           cache: gradle
+
+      - name: Resolve release version & tag
+        id: meta
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+            APP_VER="${TAG#v}"
+          else
+            APP_VER="1.0.${{ github.run_number }}"
+            TAG="v${APP_VER}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version_name=$APP_VER" >> "$GITHUB_OUTPUT"
+          echo "version_code=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
 
       - name: Prepare persistent signing keystore
         id: keystore
@@ -110,19 +91,11 @@ jobs:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: ${{ steps.keystore.outputs.store_password }}
           KEY_PASSWORD: ${{ steps.keystore.outputs.key_password }}
-        run: ./gradlew assembleRelease --no-daemon
-
-      - name: Resolve release tag & APK filename
-        id: meta
+          APP_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          APP_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
         run: |
-          VERSION_NAME=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
-          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
-            TAG="${GITHUB_REF#refs/tags/}"
-          else
-            TAG="v${VERSION_NAME}.${{ github.run_number }}"
-          fi
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          cp app/build/outputs/apk/release/app-release.apk "ElectroHunt-${TAG}.apk"
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "ElectroHunt-${{ steps.meta.outputs.tag }}.apk"
 
       - name: Clean up keystore from runner
         if: always()

@@ -70,11 +70,12 @@ class InAppUpdater(private val context: Context) {
     currentVersion: String = BuildConfig.VERSION_NAME,
   ): UpdateCheckResult =
     withContext(Dispatchers.IO) {
-      if (githubOwner.isBlank() || githubRepo.isBlank()) {
+      val (owner, repo) = sanitizeOwnerRepo(githubOwner, githubRepo)
+      if (owner.isBlank() || repo.isBlank()) {
         return@withContext UpdateCheckResult.Error("GitHub repository is not configured")
       }
 
-      val apiUrl = "https://api.github.com/repos/$githubOwner/$githubRepo/releases/latest"
+      val apiUrl = "https://api.github.com/repos/$owner/$repo/releases/latest"
       runCatching {
           val request =
             Request.Builder()
@@ -87,7 +88,9 @@ class InAppUpdater(private val context: Context) {
           val body =
             HttpClientProvider.client.newCall(request).execute().use { resp ->
               if (resp.code == 404) {
-                return@withContext UpdateCheckResult.UpToDate
+                return@withContext UpdateCheckResult.Error(
+                  "Repository or release not found (HTTP 404) for $owner/$repo. Verify GitHub Owner & Repository."
+                )
               }
               if (!resp.isSuccessful) {
                 return@withContext UpdateCheckResult.Error("GitHub API HTTP ${resp.code}")
@@ -146,7 +149,7 @@ class InAppUpdater(private val context: Context) {
           val targetFile = File(updatesDir, fileName)
 
           val request = Request.Builder().url(downloadUrl).get().build()
-          HttpClientProvider.client.newCall(request).execute().use { response ->
+          HttpClientProvider.downloadClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
               emit(DownloadState.Failed("Download failed (HTTP ${response.code})"))
               return@flow
@@ -216,6 +219,35 @@ class InAppUpdater(private val context: Context) {
   }
 
   companion object {
+    fun sanitizeOwnerRepo(rawOwner: String, rawRepo: String): Pair<String, String> {
+      val cleanUrlOwnerRepo =
+        rawOwner
+          .trim()
+          .removePrefix("https://github.com/")
+          .removePrefix("http://github.com/")
+          .removePrefix("github.com/")
+          .trim('/')
+      if (cleanUrlOwnerRepo.contains("/")) {
+        val parts = cleanUrlOwnerRepo.split("/").filter { it.isNotBlank() }
+        if (parts.size >= 2) {
+          return parts[0] to parts[1].removeSuffix(".git")
+        }
+      }
+
+      val owner = cleanUrlOwnerRepo.substringAfterLast("/").trim()
+      val repo =
+        rawRepo
+          .trim()
+          .removePrefix("https://github.com/")
+          .removePrefix("http://github.com/")
+          .removePrefix("github.com/")
+          .trim('/')
+          .substringAfterLast("/")
+          .removeSuffix(".git")
+          .trim()
+      return owner to repo
+    }
+
     fun compareSemVer(remote: String, local: String): Int {
       val rParts = remote.substringBefore("-").split(".").map { it.toIntOrNull() ?: 0 }
       val lParts = local.substringBefore("-").split(".").map { it.toIntOrNull() ?: 0 }

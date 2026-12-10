@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.data.local.UserPreferences
 import com.example.data.model.EgyptianStore
 import com.example.updater.InAppUpdater
 import java.io.File
@@ -18,10 +19,28 @@ class ExampleUnitTest {
   @Test
   fun compareSemVer_detectsNewerPatchAndMinor() {
     assertTrue(InAppUpdater.compareSemVer("1.0.1", "1.0") > 0)
+    assertTrue(InAppUpdater.compareSemVer("1.0.4", "1.0") > 0)
     assertTrue(InAppUpdater.compareSemVer("1.1.0", "1.0.9") > 0)
     assertTrue(InAppUpdater.compareSemVer("2.0.0", "1.9.9") > 0)
     assertEquals(0, InAppUpdater.compareSemVer("1.0.0", "1.0"))
+    assertEquals(0, InAppUpdater.compareSemVer("1.0.4", "1.0.4"))
     assertTrue(InAppUpdater.compareSemVer("1.0.0", "1.2.0") < 0)
+  }
+
+  @Test
+  fun sanitizeOwnerRepo_handlesPlainInputsAndFullUrls() {
+    assertEquals("YoussefWaliid" to "Electrohunt", InAppUpdater.sanitizeOwnerRepo(" YoussefWaliid ", " Electrohunt "))
+    assertEquals(
+      "YoussefWaliid" to "Electrohunt",
+      InAppUpdater.sanitizeOwnerRepo("https://github.com/YoussefWaliid/Electrohunt/", ""),
+    )
+    assertEquals(
+      "YoussefWaliid" to "Electrohunt",
+      InAppUpdater.sanitizeOwnerRepo("YoussefWaliid", "https://github.com/YoussefWaliid/Electrohunt.git"),
+    )
+    val defaults = UserPreferences()
+    assertEquals("YoussefWaliid", defaults.githubOwner)
+    assertEquals("Electrohunt", defaults.githubRepo)
   }
 
   @Test

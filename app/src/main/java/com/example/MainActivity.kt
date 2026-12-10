@@ -313,7 +313,9 @@ fun ElectroHuntApp(viewModel: ElectroViewModel = viewModel()) {
                   onLanguageChange = viewModel::setLanguage,
                   onSaveGithubRepo = viewModel::saveGithubRepo,
                   onAutoCheckUpdatesChange = viewModel::setAutoCheckUpdates,
-                  onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
+                  onCheckForUpdates = { owner, repo ->
+                    viewModel.checkForUpdates(manual = true, overrideOwner = owner, overrideRepo = repo)
+                  },
                   onSyncRemoteStores = viewModel::syncRemoteStores,
                   onResetDefaultStores = viewModel::resetStoresToDefault,
                 )

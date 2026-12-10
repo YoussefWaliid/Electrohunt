@@ -27,12 +27,17 @@ enum class AppLanguage {
 data class UserPreferences(
   val themeMode: ThemeMode = ThemeMode.SYSTEM,
   val language: AppLanguage = AppLanguage.ENGLISH,
-  val githubOwner: String = "electrohunt-eg",
-  val githubRepo: String = "ElectroHunt",
+  val githubOwner: String = DEFAULT_GITHUB_OWNER,
+  val githubRepo: String = DEFAULT_GITHUB_REPO,
   val autoCheckUpdates: Boolean = true,
   val remoteStoresUrl: String = "",
   val isGridView: Boolean = false,
-)
+) {
+  companion object {
+    const val DEFAULT_GITHUB_OWNER = "YoussefWaliid"
+    const val DEFAULT_GITHUB_REPO = "Electrohunt"
+  }
+}
 
 class PreferencesRepository(private val context: Context) {
   private object Keys {
@@ -54,9 +59,12 @@ class PreferencesRepository(private val context: Context) {
         language =
           prefs[Keys.LANGUAGE]?.let { runCatching { AppLanguage.valueOf(it) }.getOrNull() }
             ?: AppLanguage.ENGLISH,
-        githubOwner = prefs[Keys.GITHUB_OWNER]?.ifBlank { "electrohunt-eg" } ?: "electrohunt-eg",
+        githubOwner =
+          prefs[Keys.GITHUB_OWNER]?.ifBlank { UserPreferences.DEFAULT_GITHUB_OWNER }
+            ?: UserPreferences.DEFAULT_GITHUB_OWNER,
         githubRepo =
-          prefs[Keys.GITHUB_REPO]?.ifBlank { "ElectroHunt" } ?: "ElectroHunt",
+          prefs[Keys.GITHUB_REPO]?.ifBlank { UserPreferences.DEFAULT_GITHUB_REPO }
+            ?: UserPreferences.DEFAULT_GITHUB_REPO,
         autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
         remoteStoresUrl = prefs[Keys.REMOTE_STORES_URL] ?: "",
         isGridView = prefs[Keys.IS_GRID_VIEW] ?: false,
@@ -73,8 +81,8 @@ class PreferencesRepository(private val context: Context) {
 
   suspend fun setGithubRepoConfig(owner: String, repo: String) {
     context.dataStore.edit {
-      it[Keys.GITHUB_OWNER] = owner.trim()
-      it[Keys.GITHUB_REPO] = repo.trim()
+      it[Keys.GITHUB_OWNER] = owner.trim().trim('/')
+      it[Keys.GITHUB_REPO] = repo.trim().trim('/')
     }
   }
 

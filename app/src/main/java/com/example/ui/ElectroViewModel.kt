@@ -334,13 +334,30 @@ class ElectroViewModel(application: Application) : AndroidViewModel(application)
     _catalogMessage.value = null
   }
 
-  fun checkForUpdates(manual: Boolean = true) {
+  fun checkForUpdates(
+    manual: Boolean = true,
+    overrideOwner: String? = null,
+    overrideRepo: String? = null,
+  ) {
     viewModelScope.launch {
       if (manual) {
         _updateDialogState.value = UpdateDialogState.Checking
       }
-      val prefs = preferences.value
-      when (val result = updater.checkLatestRelease(prefs.githubOwner, prefs.githubRepo)) {
+      val prefs = prefsRepository.preferencesFlow.first()
+      val (targetOwner, targetRepo) =
+        if (overrideOwner != null && overrideRepo != null) {
+          val (cleanOwner, cleanRepo) = InAppUpdater.sanitizeOwnerRepo(overrideOwner, overrideRepo)
+          if (cleanOwner.isNotBlank() && cleanRepo.isNotBlank()) {
+            prefsRepository.setGithubRepoConfig(cleanOwner, cleanRepo)
+            cleanOwner to cleanRepo
+          } else {
+            prefs.githubOwner to prefs.githubRepo
+          }
+        } else {
+          prefs.githubOwner to prefs.githubRepo
+        }
+
+      when (val result = updater.checkLatestRelease(targetOwner, targetRepo)) {
         is UpdateCheckResult.UpdateAvailable -> {
           _updateDialogState.value = UpdateDialogState.Available(result.release)
         }

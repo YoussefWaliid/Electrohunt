@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/app_icon.png" alt="ElectroHunt App Icon" width="96" />
+<img src="docs/images/hero_banner.jpg" alt="ElectroHunt Workbench Banner" width="760" />
 
 # ElectroHunt — إلكترو هانت
 
@@ -10,8 +10,6 @@
 [![Build Signed Release](https://img.shields.io/badge/CI%2FCD-GitHub%20Actions-0077B6?style=for-the-badge&logo=githubactions&logoColor=white)](.github/workflows/build_release.yml)
 [![Material 3](https://img.shields.io/badge/Material%203-Dark%20%26%20Light-0F172A?style=for-the-badge)]()
 [![Bilingual](https://img.shields.io/badge/Lang-EN%20%2F%20%D8%B9%D8%B1%D8%A8%D9%8A%20RTL-059669?style=for-the-badge)]()
-
-<img src="docs/images/hero_banner.jpg" alt="ElectroHunt Workbench Banner" width="760" />
 
 </div>
 
@@ -29,18 +27,6 @@
 - **Project BOM Calculator:** Bookmark components, adjust quantities, view per-store cost totals, and share your Bill of Materials.
 - **Bilingual & Theme-Ready:** Instant **English / العربية (RTL)** and **Light / Dark / System** switching.
 - **In-App OTA Auto-Updater:** Checks GitHub Releases and installs signed APK updates in-place without losing saved BOM lists or search history.
-
----
-
-## Screenshots
-
-| Search Results (List View — Dark) | Search Results (Grid View — Dark) |
-| :---: | :---: |
-| <img src="docs/screenshots/search_list.png" alt="Search Results List View" width="260" /> | <img src="docs/screenshots/search_grid.png" alt="Search Results Grid View" width="260" /> |
-
-| Project BOM Calculator (Light) | Verified Stores Directory (Light) |
-| :---: | :---: |
-| <img src="docs/screenshots/bom_calculator.png" alt="BOM Cost Calculator" width="260" /> | <img src="docs/screenshots/stores_directory.png" alt="Stores Directory" width="260" /> |
 
 ---
 
@@ -63,8 +49,6 @@
 
 ---
 
-## Automated CI/CD & Screenshots
+## Automated CI/CD
 
-On every push to `main` or `v*` tag, [`.github/workflows/build_release.yml`](.github/workflows/build_release.yml):
-1. Runs `ScreenshotGeneratorTest` to render and commit updated UI PNGs in `docs/screenshots/`.
-2. Builds a consistently signed release APK (`app-release.apk`) and publishes it to [GitHub Releases](../../releases/latest).
+On every push to `main` or `v*` tag, [`.github/workflows/build_release.yml`](.github/workflows/build_release.yml) builds a consistently signed release APK (`app-release.apk`) matching the release version tag and publishes it to [GitHub Releases](../../releases/latest).

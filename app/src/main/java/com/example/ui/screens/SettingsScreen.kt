@@ -59,7 +59,7 @@ fun SettingsScreen(
   onLanguageChange: (AppLanguage) -> Unit,
   onSaveGithubRepo: (String, String) -> Unit,
   onAutoCheckUpdatesChange: (Boolean) -> Unit,
-  onCheckForUpdates: () -> Unit,
+  onCheckForUpdates: (String, String) -> Unit,
   onSyncRemoteStores: (String) -> Unit,
   onResetDefaultStores: () -> Unit,
   modifier: Modifier = Modifier,
@@ -201,8 +201,7 @@ fun SettingsScreen(
             ) {
               Button(
                 onClick = {
-                  onSaveGithubRepo(ownerInput, repoInput)
-                  onCheckForUpdates()
+                  onCheckForUpdates(ownerInput, repoInput)
                 },
                 modifier = Modifier.weight(1f).testTag("check_updates_btn"),
               ) {
