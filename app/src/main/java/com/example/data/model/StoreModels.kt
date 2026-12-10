@@ -6,6 +6,10 @@ import kotlinx.serialization.Serializable
 enum class StoreSearchType {
   WOOCOMMERCE,
   SHOPIFY,
+  ODOO,
+  LAMPATRONICS_API,
+  MTM_API,
+  NEKHELY_INERTIA,
   HTML_FALLBACK,
   DIRECTORY_ONLY,
 }
@@ -52,6 +56,8 @@ data class ProductResult(
   val stockText: String?,
   val store: EgyptianStore,
   val sourceMethod: String,
+  val relevanceScore: Int = 100,
+  val isAccessoryOrKit: Boolean = false,
 )
 
 enum class StoreFetchState {

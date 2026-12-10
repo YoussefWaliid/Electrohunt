@@ -218,9 +218,9 @@ class ElectroViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
-  fun toggleSortLowestPrice() {
+  fun toggleSortLowestPrice(lowestFirst: Boolean? = null) {
     _compareState.update { state ->
-      val nextLowest = !state.sortLowestPriceFirst
+      val nextLowest = lowestFirst ?: !state.sortLowestPriceFirst
       val resorted = sortResults(state.allResults, nextLowest)
       state.copy(
         sortLowestPriceFirst = nextLowest,
@@ -241,15 +241,21 @@ class ElectroViewModel(application: Application) : AndroidViewModel(application)
     lowestPriceFirst: Boolean = true,
   ): List<ProductResult> {
     return if (lowestPriceFirst) {
+      // Core matching components first (cheapest to priciest), then accessories/kits below
       items.sortedWith(
-        compareBy<ProductResult> { it.priceEgp == null }
+        compareBy<ProductResult> { it.isAccessoryOrKit }
+          .thenByDescending { it.relevanceScore >= 60 }
+          .thenBy { it.priceEgp == null }
           .thenBy { it.priceEgp ?: Double.MAX_VALUE }
           .thenByDescending { it.inStock }
+          .thenByDescending { it.relevanceScore }
       )
     } else {
+      // Best Match: highest title relevance first, core items before accessories, in-stock & price tiebreakers
       items.sortedWith(
-        compareByDescending<ProductResult> { it.inStock }
-          .thenBy { it.store.nameEn }
+        compareByDescending<ProductResult> { it.relevanceScore }
+          .thenBy { it.isAccessoryOrKit }
+          .thenByDescending { it.inStock }
           .thenBy { it.priceEgp ?: Double.MAX_VALUE }
       )
     }

@@ -106,7 +106,7 @@ fun CompareScreen(
   onQueryChange: (String) -> Unit,
   onSearch: (String?) -> Unit,
   onToggleInStockOnly: () -> Unit,
-  onToggleSortLowestPrice: () -> Unit,
+  onSelectSortMode: (Boolean) -> Unit,
   onToggleGridView: () -> Unit,
   onToggleStoreFilter: (String) -> Unit,
   onClearStoreFilters: () -> Unit,
@@ -122,8 +122,9 @@ fun CompareScreen(
 
   val lowestInStockId =
     remember(state.filteredResults) {
-      state.filteredResults
-        .filter { it.inStock && it.priceEgp != null }
+      val inStockItems = state.filteredResults.filter { it.inStock && it.priceEgp != null }
+      val coreItems = inStockItems.filter { !it.isAccessoryOrKit && it.relevanceScore >= 60 }
+      (coreItems.ifEmpty { inStockItems })
         .minByOrNull { it.priceEgp ?: Double.MAX_VALUE }
         ?.id
     }
@@ -238,7 +239,7 @@ fun CompareScreen(
 
                 FilterChip(
                   selected = state.sortLowestPriceFirst,
-                  onClick = onToggleSortLowestPrice,
+                  onClick = { onSelectSortMode(true) },
                   label = { Text(strings.sortLowestPrice) },
                   leadingIcon = {
                     Icon(
@@ -248,6 +249,23 @@ fun CompareScreen(
                     )
                   },
                   modifier = Modifier.testTag("filter_lowest_price_chip"),
+                )
+
+                FilterChip(
+                  selected = !state.sortLowestPriceFirst,
+                  onClick = { onSelectSortMode(false) },
+                  label = { Text(strings.sortBestMatch) },
+                  leadingIcon =
+                    if (!state.sortLowestPriceFirst) {
+                      {
+                        Icon(
+                          imageVector = Icons.Filled.Check,
+                          contentDescription = null,
+                          modifier = Modifier.size(16.dp),
+                        )
+                      }
+                    } else null,
+                  modifier = Modifier.testTag("filter_best_match_chip"),
                 )
 
                 FilterChip(

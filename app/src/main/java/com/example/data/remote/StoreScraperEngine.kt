@@ -21,12 +21,14 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Request
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Element
 import org.jsoup.parser.Parser
 
 data class StoreBatchEmission(
@@ -111,34 +113,80 @@ class StoreScraperEngine {
         val encoded = URLEncoder.encode(query, StandardCharsets.UTF_8.name())
         val baseUrl = store.websiteUrl.trimEnd('/')
 
-        // 1. WooCommerce Store API v1 (fast structured JSON)
-        val wooApiUrl =
-          store.apiEndpointTemplate.ifBlank {
-            "$baseUrl/wp-json/wc/store/v1/products?search=$encoded&per_page=15"
-          }.replace("{query}", encoded)
+        val rawItems: List<ProductResult>? =
+          when (store.searchType) {
+            StoreSearchType.LAMPATRONICS_API -> {
+              val apiUrl =
+                store.apiEndpointTemplate
+                  .ifBlank { "$baseUrl/api/frontend/product?name={query}&paginate=1&per_page=25" }
+                  .replace("{query}", encoded)
+              tryLampatronicsApi(apiUrl, store)
+            }
+            StoreSearchType.MTM_API -> {
+              val apiUrl =
+                store.apiEndpointTemplate
+                  .ifBlank {
+                    "https://test.mtm-electronic.com/api/products/products/search?query={query}"
+                  }
+                  .replace("{query}", encoded)
+              tryMtmApi(apiUrl, store)
+            }
+            StoreSearchType.NEKHELY_INERTIA -> {
+              val pageUrl =
+                store.searchUrlTemplate
+                  .ifBlank { "$baseUrl/shop/products?search={query}" }
+                  .replace("{query}", encoded)
+              tryNekhelyInertia(pageUrl, store)
+            }
+            StoreSearchType.ODOO -> {
+              val odooUrl =
+                store.searchUrlTemplate
+                  .ifBlank { "$baseUrl/shop?search={query}" }
+                  .replace("{query}", encoded)
+              scrapeOdooSearch(odooUrl, store)
+            }
+            StoreSearchType.SHOPIFY -> {
+              val shopifyUrl =
+                store.apiEndpointTemplate
+                  .ifBlank {
+                    "$baseUrl/search/suggest.json?q={query}&resources[type]=product&resources[limit]=10"
+                  }
+                  .replace("{query}", encoded)
+              tryShopifyJson(shopifyUrl, store)
+            }
+            StoreSearchType.WOOCOMMERCE -> {
+              val wooApiUrl =
+                store.apiEndpointTemplate
+                  .ifBlank { "$baseUrl/wp-json/wc/store/v1/products?search={query}&per_page=25" }
+                  .replace("{query}", encoded)
+              tryWooCommerceStoreApi(wooApiUrl, store)
+            }
+            StoreSearchType.HTML_FALLBACK,
+            StoreSearchType.DIRECTORY_ONLY -> null
+          }
 
-        if (store.searchType == StoreSearchType.WOOCOMMERCE) {
-          val wooItems = tryWooCommerceStoreApi(wooApiUrl, store)
-          if (wooItems != null) {
-            return@withContext Result.success(wooItems)
+        if (rawItems != null) {
+          return@withContext Result.success(filterByRelevance(query, rawItems))
+        }
+
+        // Fallbacks when primary API is unavailable/rate-limited (e.g. 429 on WooCommerce REST API)
+        if (store.searchType == StoreSearchType.HTML_FALLBACK) {
+          val shopifyUrl =
+            "$baseUrl/search/suggest.json?q={query}&resources[type]=product&resources[limit]=10"
+              .replace("{query}", encoded)
+          val shopifyItems = tryShopifyJson(shopifyUrl, store)
+          if (shopifyItems != null) {
+            return@withContext Result.success(filterByRelevance(query, shopifyItems))
           }
         }
 
-        // 2. Shopify Predictive Search JSON
-        val shopifyUrl = "$baseUrl/search/suggest.json?q=$encoded&resources[type]=product&resources[limit]=15"
-        val shopifyItems = tryShopifyJson(shopifyUrl, store)
-        if (shopifyItems != null) {
-          return@withContext Result.success(shopifyItems)
-        }
-
-        // 3. HTML scraping across WooCommerce / OpenCart / PrestaShop / Shopify / Custom search templates
         val candidateSearchUrls =
           listOf(
               store.searchUrlTemplate.replace("{query}", encoded),
               "$baseUrl/?s=$encoded&post_type=product",
-              "$baseUrl/search?q=$encoded",
+              "$baseUrl/search?q=$encoded&type=product",
+              "$baseUrl/shop?search=$encoded",
               "$baseUrl/index.php?route=product/search&search=$encoded",
-              "$baseUrl/search?controller=search&s=$encoded",
             )
             .filter { it.isNotBlank() }
             .distinct()
@@ -147,13 +195,10 @@ class StoreScraperEngine {
         for (searchUrl in candidateSearchUrls) {
           val attempt = runCatching { scrapeHtmlSearch(searchUrl, store) }
           val items = attempt.getOrNull()
-          if (items != null && items.isNotEmpty()) {
-            return@withContext Result.success(items)
-          }
-          if (attempt.isSuccess) {
-            // Valid HTML response with 0 items on primary search endpoint: return empty cleanly
-            if (searchUrl == candidateSearchUrls.first()) {
-              return@withContext Result.success(emptyList())
+          if (items != null) {
+            val filtered = filterByRelevance(query, items)
+            if (filtered.isNotEmpty() || searchUrl == candidateSearchUrls.first()) {
+              return@withContext Result.success(filtered)
             }
           } else {
             lastError = attempt.exceptionOrNull()
@@ -168,9 +213,23 @@ class StoreScraperEngine {
       }
     }
 
-  private fun fetchString(url: String): Pair<Int, String>? {
-    val request = Request.Builder().url(url).get().build()
-    return HttpClientProvider.client.newCall(request).execute().use { response ->
+  private fun filterByRelevance(query: String, items: List<ProductResult>): List<ProductResult> {
+    return items
+      .mapNotNull { item ->
+        val rel = SearchRelevance.evaluate(query, item.title)
+        if (!rel.isMatch) null
+        else item.copy(relevanceScore = rel.score, isAccessoryOrKit = rel.isAccessoryOrKit)
+      }
+      .distinctBy { "${it.store.id}_${it.productUrl}_${it.title.lowercase(Locale.ROOT)}" }
+  }
+
+  private fun fetchString(
+    url: String,
+    extraHeaders: Map<String, String> = emptyMap(),
+  ): Pair<Int, String>? {
+    val builder = Request.Builder().url(url).get()
+    extraHeaders.forEach { (k, v) -> builder.header(k, v) }
+    return HttpClientProvider.client.newCall(builder.build()).execute().use { response ->
       val body = response.body?.string() ?: return@use null
       response.code to body
     }
@@ -246,7 +305,8 @@ class StoreScraperEngine {
         products.mapNotNull { el ->
           val obj = el.jsonObject
           val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-          val title = obj["title"]?.jsonPrimitive?.contentOrNull?.trim() ?: return@mapNotNull null
+          val rawTitle = obj["title"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+          val title = Parser.unescapeEntities(rawTitle, false).trim()
           val rawUrl = obj["url"]?.jsonPrimitive?.contentOrNull ?: ""
           val price = obj["price"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()
           val available = obj["available"]?.jsonPrimitive?.booleanOrNull ?: true
@@ -260,13 +320,223 @@ class StoreScraperEngine {
             imageUrl = normalizeUrl(img, store.websiteUrl),
             productUrl = normalizeUrl(rawUrl, store.websiteUrl) ?: store.websiteUrl,
             inStock = available,
-            stockText = null,
+            stockText = if (available) "instock" else "outofstock",
             store = store,
             sourceMethod = "Shopify JSON",
           )
         }
       }
       .getOrNull()
+  }
+
+  private fun tryLampatronicsApi(url: String, store: EgyptianStore): List<ProductResult>? {
+    val (code, body) =
+      fetchString(url, mapOf("x-api-key" to LAMPATRONICS_PUBLIC_APP_KEY)) ?: return null
+    if (code !in 200..299) return null
+    val trimmed = body.trim()
+    if (!trimmed.startsWith("{")) return null
+
+    return runCatching {
+        val root = json.parseToJsonElement(trimmed).jsonObject
+        val arr = root["data"]?.jsonArray ?: return null
+        arr.mapNotNull { el ->
+          val obj = el.jsonObject
+          val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+          val rawName = obj["name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+          val title = Parser.unescapeEntities(rawName, false).trim()
+          val slug = obj["slug"]?.jsonPrimitive?.contentOrNull.orEmpty()
+          val productUrl =
+            if (slug.isNotBlank()) "${store.websiteUrl.trimEnd('/')}/product/$slug"
+            else store.websiteUrl
+
+          val isOffer = obj["is_offer"]?.jsonPrimitive?.booleanOrNull ?: false
+          val rawPriceStr =
+            if (isOffer) {
+              obj["discounted_price"]?.jsonPrimitive?.contentOrNull
+                ?: obj["currency_price"]?.jsonPrimitive?.contentOrNull
+            } else {
+              obj["currency_price"]?.jsonPrimitive?.contentOrNull
+            }.orEmpty()
+          val price = parseEgpPrice(rawPriceStr)
+
+          val stockQty = obj["stock"]?.jsonPrimitive?.intOrNull ?: 0
+          val stockOut = obj["stock_out"]?.jsonPrimitive?.booleanOrNull ?: false
+          val inStock = stockQty > 0 && !stockOut
+
+          val img =
+            obj["cover"]?.jsonPrimitive?.contentOrNull
+              ?: obj["preview_image"]?.jsonPrimitive?.contentOrNull
+              ?: obj["thumb"]?.jsonPrimitive?.contentOrNull
+
+          ProductResult(
+            id = "${store.id}_$id",
+            title = title,
+            priceEgp = price,
+            priceDisplay = formatPrice(price, rawPriceStr),
+            imageUrl = normalizeUrl(img, store.websiteUrl),
+            productUrl = productUrl,
+            inStock = inStock,
+            stockText = if (inStock) "instock" else "outofstock",
+            store = store,
+            sourceMethod = "Lampatronics API",
+          )
+        }
+      }
+      .getOrNull()
+  }
+
+  private fun tryMtmApi(url: String, store: EgyptianStore): List<ProductResult>? {
+    val (code, body) = fetchString(url) ?: return null
+    if (code !in 200..299) return null
+    val trimmed = body.trim()
+    if (!trimmed.startsWith("{")) return null
+
+    return runCatching {
+        val root = json.parseToJsonElement(trimmed).jsonObject
+        val status = root["status"]?.jsonPrimitive?.booleanOrNull ?: false
+        val arr = root["products"]?.jsonArray ?: return@runCatching if (!status) emptyList() else null
+        arr.mapNotNull { el ->
+          val obj = el.jsonObject
+          val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+          val rawName = obj["name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+          val title = Parser.unescapeEntities(rawName, false).trim()
+          val rawPrice = obj["price"]?.jsonPrimitive?.contentOrNull.orEmpty()
+          val price = parseEgpPrice(rawPrice)
+          val amount = obj["amount"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+          val inStock = amount > 0
+
+          val img =
+            (obj["images"] as? JsonArray)
+              ?.firstOrNull()
+              ?.let { it as? JsonObject }
+              ?.get("image")
+              ?.jsonPrimitive
+              ?.contentOrNull
+
+          ProductResult(
+            id = "${store.id}_$id",
+            title = title,
+            priceEgp = price,
+            priceDisplay = formatPrice(price, rawPrice),
+            imageUrl = normalizeUrl(img, store.websiteUrl),
+            productUrl = "${store.websiteUrl.trimEnd('/')}/products/$id",
+            inStock = inStock,
+            stockText = if (inStock) "instock" else "outofstock",
+            store = store,
+            sourceMethod = "MTM API",
+          )
+        }
+      }
+      .getOrNull()
+  }
+
+  private fun tryNekhelyInertia(url: String, store: EgyptianStore): List<ProductResult>? {
+    val (code, html) = fetchString(url) ?: return null
+    if (code !in 200..299) return null
+    val doc = Jsoup.parse(html, store.websiteUrl)
+    val pageJsonRaw = doc.selectFirst("#app[data-page], [data-page]")?.attr("data-page") ?: return null
+    val decodedJson = Parser.unescapeEntities(pageJsonRaw, false)
+
+    return runCatching {
+        val root = json.parseToJsonElement(decodedJson).jsonObject
+        val props = root["props"]?.jsonObject ?: return null
+        val productsNode = props["products"]
+        val arr =
+          when (productsNode) {
+            is JsonArray -> productsNode
+            is JsonObject -> productsNode["data"]?.jsonArray ?: return null
+            else -> return null
+          }
+
+        arr.mapNotNull { el ->
+          val obj = el.jsonObject
+          val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+          val rawName = obj["name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+          val title = Parser.unescapeEntities(rawName, false).trim()
+          val productUrl = obj["url"]?.jsonPrimitive?.contentOrNull ?: store.websiteUrl
+
+          val isOnRequest = obj["is_price_on_request"]?.jsonPrimitive?.booleanOrNull ?: false
+          val price =
+            if (isOnRequest) null
+            else {
+              obj["price"]?.jsonPrimitive?.doubleOrNull
+                ?: obj["price"]?.jsonPrimitive?.contentOrNull?.let { parseEgpPrice(it) }
+            }
+
+          val stockQty = obj["stock"]?.jsonPrimitive?.intOrNull ?: 0
+          val requiresStock = obj["requires_stock_for_cart"]?.jsonPrimitive?.booleanOrNull ?: false
+          val stockCheckFailed = obj["stock_check_failed"]?.jsonPrimitive?.booleanOrNull ?: false
+          val inStock = !stockCheckFailed && (!requiresStock || stockQty > 0)
+
+          val img =
+            obj["image_fallback"]?.jsonPrimitive?.contentOrNull
+              ?: obj["image"]?.jsonPrimitive?.contentOrNull
+
+          ProductResult(
+            id = "${store.id}_$id",
+            title = title,
+            priceEgp = price,
+            priceDisplay = formatPrice(price),
+            imageUrl = normalizeUrl(img, store.websiteUrl),
+            productUrl = normalizeUrl(productUrl, store.websiteUrl) ?: store.websiteUrl,
+            inStock = inStock,
+            stockText = if (inStock) "instock" else "outofstock",
+            store = store,
+            sourceMethod = "Nekhely Inertia",
+          )
+        }
+      }
+      .getOrNull()
+  }
+
+  private fun scrapeOdooSearch(url: String, store: EgyptianStore): List<ProductResult>? {
+    val (code, html) = fetchString(url) ?: return null
+    if (code !in 200..299) return null
+    val doc = Jsoup.parse(html, store.websiteUrl)
+    val cards = doc.select("form.oe_product_cart, .oe_product")
+    if (cards.isEmpty()) return emptyList()
+
+    val results = mutableListOf<ProductResult>()
+    cards.take(24).forEachIndexed { idx, card ->
+      val titleEl =
+        card.selectFirst("h6.o_wsale_products_item_title a, [itemprop=name], .o_wsale_products_item_title a")
+      val title = titleEl?.text()?.trim().orEmpty()
+      if (title.isBlank()) return@forEachIndexed
+
+      val linkEl =
+        card.selectFirst("h6.o_wsale_products_item_title a, a.oe_product_image_link, a[href]")
+      val productHref = linkEl?.absUrl("href")?.ifBlank { linkEl.attr("href") }.orEmpty()
+
+      val schemaPrice = card.selectFirst("[itemprop=price]")?.text()?.trim().orEmpty()
+      val visiblePrice = card.selectFirst(".oe_currency_value, .product_price")?.text()?.trim().orEmpty()
+      val rawPrice = schemaPrice.ifBlank { visiblePrice }
+      val parsedPrice = parseEgpPrice(rawPrice)
+
+      val imgSrc = extractImageSrc(card.selectFirst("img"))
+      val ribbonText = card.select(".o_ribbon, .ribbon").text().lowercase(Locale.ROOT)
+      val fullText = card.text().lowercase(Locale.ROOT)
+      val isOutOfStock =
+        ribbonText.contains("out of stock") ||
+          ribbonText.contains("sold") ||
+          fullText.contains("out of stock") ||
+          fullText.contains("غير متوفر")
+
+      results.add(
+        ProductResult(
+          id = "${store.id}_odoo_$idx",
+          title = title,
+          priceEgp = parsedPrice,
+          priceDisplay = formatPrice(parsedPrice, visiblePrice.ifBlank { rawPrice }),
+          imageUrl = normalizeUrl(imgSrc, store.websiteUrl),
+          productUrl = normalizeUrl(productHref, store.websiteUrl) ?: store.websiteUrl,
+          inStock = !isOutOfStock,
+          stockText = if (isOutOfStock) "outofstock" else "instock",
+          store = store,
+          sourceMethod = "Odoo Parser",
+        )
+      )
+    }
+    return results
   }
 
   private fun scrapeHtmlSearch(url: String, store: EgyptianStore): List<ProductResult> {
@@ -276,11 +546,19 @@ class StoreScraperEngine {
     }
 
     val doc = Jsoup.parse(html, store.websiteUrl)
+    // Scope to main catalog area first so header/footer/mega-menu widgets are not scraped
+    val searchScope =
+      doc.selectFirst(
+        ".main-products, #main .products, main .products, .wd-products-element, #main, main"
+      ) ?: doc
+
     val selectors =
       listOf(
+        "section.product.type-product",
         "ul.products li.product",
         "div.products div.product-grid-item",
         ".wd-product",
+        "form.oe_product_cart",
         "div.product-layout",
         "div.product-thumb",
         "article.product-miniature",
@@ -291,9 +569,9 @@ class StoreScraperEngine {
         ".type-product",
       )
 
-    var elements = doc.select(selectors.first())
+    var elements = searchScope.select(selectors.first())
     for (sel in selectors) {
-      val found = doc.select(sel)
+      val found = searchScope.select(sel)
       if (found.isNotEmpty()) {
         elements = found
         break
@@ -301,48 +579,37 @@ class StoreScraperEngine {
     }
 
     val results = mutableListOf<ProductResult>()
-    elements.take(16).forEachIndexed { idx, el ->
+    elements.take(24).forEachIndexed { idx, el ->
       val titleEl =
         el.selectFirst(
-          ".woocommerce-loop-product__title, h2.product-title a, h3.product-title a, .wd-entities-title a, .caption h4 a, .name a, .product-title a, h4 a, h2 a, h3 a, .product-title, .card__heading a"
+          "h3.product-name a, h3.heading-title a, .woocommerce-loop-product__title, h2.product-title a, h3.product-title a, .wd-entities-title a, h6.o_wsale_products_item_title a, .caption h4 a, .name a, .product-title a, h4 a, h2 a, h3 a, .product-title, .card__heading a"
         )
       val title = titleEl?.text()?.trim().orEmpty()
       if (title.isBlank()) return@forEachIndexed
 
       val linkEl =
         el.selectFirst(
-          "a.woocommerce-LoopProduct-link, .wd-entities-title a, .caption h4 a, h2 a, h3 a, h4 a, .name a, .card__heading a, a[href]"
+          "h3.product-name a, h3.heading-title a, a.woocommerce-LoopProduct-link, .wd-entities-title a, h6.o_wsale_products_item_title a, .caption h4 a, h2 a, h3 a, h4 a, .name a, .card__heading a, a[href]"
         )
       val productHref = linkEl?.absUrl("href")?.ifBlank { linkEl.attr("href") }.orEmpty()
 
       val priceText =
         el.selectFirst(
-            ".price ins .amount, .price .amount, .price-new, .price, .product-price, .money, .price-item--regular"
+            ".price ins .amount, .price .amount, .price-new, .oe_currency_value, .price, .product-price, .money, .price-item--regular"
           )
           ?.text()
           .orEmpty()
       val parsedPrice = parseEgpPrice(priceText)
 
-      val imgEl = el.selectFirst("img")
-      val imgSrc =
-        imgEl
-          ?.let { img ->
-            img.attr("data-src").ifBlank {
-              img.attr("data-lazy-src").ifBlank {
-                img.attr("data-srcset").substringBefore(" ").ifBlank {
-                  img.absUrl("src").ifBlank { img.attr("src") }
-                }
-              }
-            }
-          }
-          ?.takeIf { !it.startsWith("data:image") }
-
+      val imgSrc = extractImageSrc(el.selectFirst("img"))
       val fullText = el.text().lowercase(Locale.ROOT)
       val classNames = el.className().lowercase(Locale.ROOT)
+      val stockBadgeHtml = el.select(".mk-rd-stock, .stock, .out-of-stock").outerHtml().lowercase(Locale.ROOT)
       val isOutOfStock =
         classNames.contains("outofstock") ||
           classNames.contains("out-of-stock") ||
           classNames.contains("sold-out") ||
+          stockBadgeHtml.contains("--out") ||
           fullText.contains("out of stock") ||
           fullText.contains("غير متوفر") ||
           fullText.contains("نفدت الكمية") ||
@@ -366,6 +633,20 @@ class StoreScraperEngine {
     }
 
     return results
+  }
+
+  private fun extractImageSrc(imgEl: Element?): String? {
+    return imgEl
+      ?.let { img ->
+        img.attr("data-src").ifBlank {
+          img.attr("data-lazy-src").ifBlank {
+            img.attr("data-srcset").substringBefore(" ").ifBlank {
+              img.absUrl("src").ifBlank { img.attr("src") }
+            }
+          }
+        }
+      }
+      ?.takeIf { !it.startsWith("data:image") }
   }
 
   private fun parseEgpPrice(raw: String): Double? {
@@ -405,5 +686,11 @@ class StoreScraperEngine {
       trimmed.startsWith("/") -> "${baseUrl.trimEnd('/')}$trimmed"
       else -> "${baseUrl.trimEnd('/')}/$trimmed"
     }
+  }
+
+  companion object {
+    // Public storefront client header exposed in lampatronics.com HTML bundle
+    private const val LAMPATRONICS_PUBLIC_APP_KEY =
+      "base64:e7gBPVzThPSkHj28dl+67KoSh7dMYnhyOpgQCAJWSDE="
   }
 }
