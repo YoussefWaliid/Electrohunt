@@ -1,4 +1,4 @@
-# ElectroCompare Egypt — Consistent Release Signing & GitHub Actions Setup
+# ElectroHunt — Consistent Release Signing & GitHub Actions Setup
 
 To ensure every over-the-air (OTA) APK update from GitHub Releases installs seamlessly over the previous version without uninstalling or losing your saved BOM and search history, all releases must be signed with the exact same keystore (`alias: upload`).
 

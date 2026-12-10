@@ -57,7 +57,7 @@ private val ElectroLightColorScheme =
   )
 
 @Composable
-fun ElectroCompareTheme(
+fun ElectroHuntTheme(
   themeMode: ThemeMode = ThemeMode.SYSTEM,
   isArabic: Boolean = false,
   content: @Composable () -> Unit,

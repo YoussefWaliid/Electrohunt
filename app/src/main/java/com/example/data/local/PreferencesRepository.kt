@@ -27,8 +27,8 @@ enum class AppLanguage {
 data class UserPreferences(
   val themeMode: ThemeMode = ThemeMode.SYSTEM,
   val language: AppLanguage = AppLanguage.ENGLISH,
-  val githubOwner: String = "electrocompare-eg",
-  val githubRepo: String = "ElectroCompare-Egypt",
+  val githubOwner: String = "electrohunt-eg",
+  val githubRepo: String = "ElectroHunt",
   val autoCheckUpdates: Boolean = true,
   val remoteStoresUrl: String = "",
 )
@@ -52,9 +52,9 @@ class PreferencesRepository(private val context: Context) {
         language =
           prefs[Keys.LANGUAGE]?.let { runCatching { AppLanguage.valueOf(it) }.getOrNull() }
             ?: AppLanguage.ENGLISH,
-        githubOwner = prefs[Keys.GITHUB_OWNER]?.ifBlank { "electrocompare-eg" } ?: "electrocompare-eg",
+        githubOwner = prefs[Keys.GITHUB_OWNER]?.ifBlank { "electrohunt-eg" } ?: "electrohunt-eg",
         githubRepo =
-          prefs[Keys.GITHUB_REPO]?.ifBlank { "ElectroCompare-Egypt" } ?: "ElectroCompare-Egypt",
+          prefs[Keys.GITHUB_REPO]?.ifBlank { "ElectroHunt" } ?: "ElectroHunt",
         autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
         remoteStoresUrl = prefs[Keys.REMOTE_STORES_URL] ?: "",
       )

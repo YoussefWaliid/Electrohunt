@@ -406,7 +406,7 @@ private fun buildBomShareText(
   totalCost: Double,
   isArabic: Boolean,
 ): String = buildString {
-  appendLine(if (isArabic) "قائمة قطع المشروع - مقارن الإلكترونيات" else "ElectroCompare Egypt - Project BOM")
+  appendLine(if (isArabic) "قائمة قطع المشروع - ElectroHunt" else "ElectroHunt - Project BOM")
   appendLine("-----------------------------------")
   items.forEachIndexed { i, item ->
     val unit = item.priceEgp?.let { String.format(Locale.US, "%.2f", it) } ?: item.priceDisplay

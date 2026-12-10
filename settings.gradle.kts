@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "ElectroCompare"
+rootProject.name = "ElectroHunt"
 
 include(":app")

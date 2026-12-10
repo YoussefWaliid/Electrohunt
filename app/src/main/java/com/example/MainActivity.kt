@@ -72,13 +72,13 @@ import com.example.ui.screens.BomScreen
 import com.example.ui.screens.CompareScreen
 import com.example.ui.screens.DirectoryScreen
 import com.example.ui.screens.SettingsScreen
-import com.example.ui.theme.ElectroCompareTheme
+import com.example.ui.theme.ElectroHuntTheme
 
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
-    setContent { ElectroCompareApp() }
+    setContent { ElectroHuntApp() }
   }
 }
 
@@ -93,7 +93,7 @@ private data class NavTabItem(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ElectroCompareApp(viewModel: ElectroViewModel = viewModel()) {
+fun ElectroHuntApp(viewModel: ElectroViewModel = viewModel()) {
   val preferences by viewModel.preferences.collectAsStateWithLifecycle()
   val compareState by viewModel.compareState.collectAsStateWithLifecycle()
   val stores by viewModel.stores.collectAsStateWithLifecycle()
@@ -111,7 +111,7 @@ fun ElectroCompareApp(viewModel: ElectroViewModel = viewModel()) {
     LocalAppStrings provides strings,
     LocalLayoutDirection provides layoutDir,
   ) {
-    ElectroCompareTheme(themeMode = preferences.themeMode, isArabic = isArabic) {
+    ElectroHuntTheme(themeMode = preferences.themeMode, isArabic = isArabic) {
       val navController = rememberNavController()
       val backStackEntry by navController.currentBackStackEntryAsState()
       val currentDestination = backStackEntry?.destination

@@ -87,7 +87,7 @@ data class AppStrings(
 val EnglishStrings =
   AppStrings(
     isArabic = false,
-    appTitle = "ElectroCompare Egypt",
+    appTitle = "ElectroHunt",
     appSubtitle = "Electronic Components Price & Stock Finder",
     navCompare = "Compare",
     navBom = "BOM List",
@@ -153,7 +153,7 @@ val EnglishStrings =
     installUpdateNow = "Install Update",
     later = "Later",
     permissionRequiredTitle = "Allow App Installs",
-    permissionRequiredBody = "Grant permission to install updates from ElectroCompare so the new APK can upgrade in-place without losing your BOM or history.",
+    permissionRequiredBody = "Grant permission to install updates from ElectroHunt so the new APK can upgrade in-place without losing your BOM or history.",
     openSettings = "Allow in Settings",
     storeCatalogSection = "Store Catalog JSON",
     loadedStoresCount = "stores loaded",
@@ -170,7 +170,7 @@ val EnglishStrings =
 val ArabicStrings =
   AppStrings(
     isArabic = true,
-    appTitle = "مقارن الإلكترونيات مصر",
+    appTitle = "إلكترو هانت • ElectroHunt",
     appSubtitle = "مقارنة أسعار وتوفر القطع الإلكترونية",
     navCompare = "المقارنة",
     navBom = "المشروع",

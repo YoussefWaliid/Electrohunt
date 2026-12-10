@@ -60,7 +60,7 @@ jobs:
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION_NAME" >> "$GITHUB_OUTPUT"
-          cp app/build/outputs/apk/release/app-release.apk "ElectroCompare-${TAG}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "ElectroHunt-${TAG}.apk"
 
       - name: Clean up decoded keystore
         if: always()
@@ -70,8 +70,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: "ElectroCompare Egypt ${{ steps.meta.outputs.tag }}"
+          name: "ElectroHunt ${{ steps.meta.outputs.tag }}"
           generate_release_notes: true
           files: |
             app/build/outputs/apk/release/app-release.apk
-            ElectroCompare-${{ steps.meta.outputs.tag }}.apk
+            ElectroHunt-${{ steps.meta.outputs.tag }}.apk

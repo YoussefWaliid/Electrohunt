@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs/images/app_icon.png" alt="ElectroCompare Egypt Icon" width="96" />
+<img src="docs/images/app_icon.png" alt="ElectroHunt App Icon" width="96" />
 
-# ElectroCompare Egypt — مقارن الإلكترونيات
+# ElectroHunt — إلكترو هانت
 
 **Real-time price & stock comparison for electronic components across Egyptian stores.**
 
@@ -10,7 +10,7 @@
 [![Material 3](https://img.shields.io/badge/UI-Material%203%20Dark%20%2F%20Light-38BDF8)]()
 [![Bilingual](https://img.shields.io/badge/Language-EN%20%2F%20%D8%B9%D8%B1%D8%A8%D9%8A-059669)]()
 
-<img src="docs/images/hero_banner.jpg" alt="ElectroCompare Workbench Banner" width="760" />
+<img src="docs/images/hero_banner.jpg" alt="ElectroHunt Workbench Banner" width="760" />
 
 </div>
 
@@ -37,8 +37,8 @@
     <td align="center"><b>Project BOM Cost Calculator (Light)</b></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/images/compare_preview.jpg" alt="Compare Screen" width="280" /></td>
-    <td align="center"><img src="docs/images/bom_preview.jpg" alt="BOM Screen" width="280" /></td>
+    <td align="center"><img src="docs/images/compare_preview.jpg" alt="ElectroHunt Compare Screen" width="280" /></td>
+    <td align="center"><img src="docs/images/bom_preview.jpg" alt="ElectroHunt BOM Screen" width="280" /></td>
   </tr>
 </table>
 </div>

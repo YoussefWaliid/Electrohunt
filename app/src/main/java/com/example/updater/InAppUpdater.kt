@@ -117,7 +117,7 @@ class InAppUpdater(private val context: Context) {
             apkAsset["browser_download_url"]?.jsonPrimitive?.contentOrNull
               ?: return@withContext UpdateCheckResult.Error("Missing APK download URL")
           val apkName =
-            apkAsset["name"]?.jsonPrimitive?.contentOrNull ?: "ElectroCompare-$tagName.apk"
+            apkAsset["name"]?.jsonPrimitive?.contentOrNull ?: "ElectroHunt-$tagName.apk"
           val apkSize = apkAsset["size"]?.jsonPrimitive?.longOrNull ?: -1L
 
           UpdateCheckResult.UpdateAvailable(
