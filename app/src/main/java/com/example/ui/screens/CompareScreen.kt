@@ -1,0 +1,624 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Sensors
+import androidx.compose.material.icons.filled.Store
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.local.SearchHistoryEntity
+import com.example.data.local.ThemeMode
+import com.example.data.model.EgyptianStore
+import com.example.data.model.ProductResult
+import com.example.data.model.StoreFetchState
+import com.example.data.model.StoreSearchStatus
+import com.example.ui.CompareUiState
+import com.example.ui.components.ProductResultCard
+import com.example.ui.i18n.LocalAppStrings
+
+private val POPULAR_CHIPS =
+  listOf("ESP32", "INMP441", "LM2596", "Arduino Uno", "HC-SR04", "DHT22", "STM32", "TP4056")
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun CompareScreen(
+  state: CompareUiState,
+  stores: List<EgyptianStore>,
+  bomIds: Set<String>,
+  searchHistory: List<SearchHistoryEntity>,
+  themeMode: ThemeMode,
+  onQueryChange: (String) -> Unit,
+  onSearch: (String?) -> Unit,
+  onToggleInStockOnly: () -> Unit,
+  onToggleStoreFilter: (String) -> Unit,
+  onClearStoreFilters: () -> Unit,
+  onToggleBomItem: (ProductResult) -> Unit,
+  onDeleteHistory: (String) -> Unit,
+  onClearHistory: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val strings = LocalAppStrings.current
+  val keyboardController = LocalSoftwareKeyboardController.current
+  var showStoreStatusSheet by remember { mutableStateOf(false) }
+  var showStoreFilterSheet by remember { mutableStateOf(false) }
+
+  val lowestInStockId =
+    remember(state.filteredResults) {
+      state.filteredResults.firstOrNull { it.inStock && it.priceEgp != null }?.id
+    }
+
+  BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    val isWide = maxWidth >= 700.dp
+
+    Column(
+      modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      Column(modifier = Modifier.fillMaxWidth().widthIn(max = 960.dp)) {
+        // Search Bar
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          OutlinedTextField(
+            value = state.query,
+            onValueChange = onQueryChange,
+            placeholder = {
+              Text(
+                strings.searchPlaceholder,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            },
+            leadingIcon = {
+              Icon(imageVector = Icons.Filled.Search, contentDescription = strings.searchButton)
+            },
+            trailingIcon = {
+              if (state.query.isNotEmpty()) {
+                IconButton(
+                  onClick = { onQueryChange("") },
+                  modifier = Modifier.minimumInteractiveComponentSize().testTag("clear_search_btn"),
+                ) {
+                  Icon(imageVector = Icons.Filled.Close, contentDescription = "Clear")
+                }
+              }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions =
+              KeyboardActions(
+                onSearch = {
+                  keyboardController?.hide()
+                  onSearch(null)
+                }
+              ),
+            colors =
+              OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+              ),
+            modifier = Modifier.weight(1f).testTag("search_input"),
+          )
+
+          Button(
+            onClick = {
+              keyboardController?.hide()
+              onSearch(null)
+            },
+            shape = RoundedCornerShape(16.dp),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
+            modifier = Modifier.minimumInteractiveComponentSize().testTag("search_submit_btn"),
+          ) {
+            Text(strings.searchButton)
+          }
+        }
+
+        // Filters & Live Store Status Bar (shown after search starts)
+        AnimatedVisibility(visible = state.hasSearched) {
+          Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            Row(
+              modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              FilterChip(
+                selected = state.inStockOnly,
+                onClick = onToggleInStockOnly,
+                label = { Text(strings.inStockOnly) },
+                leadingIcon =
+                  if (state.inStockOnly) {
+                    {
+                      Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                      )
+                    }
+                  } else null,
+                modifier = Modifier.testTag("filter_in_stock_chip"),
+              )
+
+              FilterChip(
+                selected = state.selectedStoreIds.isNotEmpty(),
+                onClick = { showStoreFilterSheet = true },
+                label = {
+                  val countLabel =
+                    if (state.selectedStoreIds.isEmpty()) strings.allStores
+                    else "${strings.filterByStore} (${state.selectedStoreIds.size})"
+                  Text(countLabel)
+                },
+                leadingIcon = {
+                  Icon(
+                    imageVector = Icons.Filled.FilterList,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                  )
+                },
+                modifier = Modifier.testTag("filter_stores_chip"),
+              )
+
+              val respondedCount =
+                state.storeStatuses.count { it.state != StoreFetchState.LOADING }
+              val totalCount = state.storeStatuses.size
+              AssistChip(
+                onClick = { showStoreStatusSheet = true },
+                label = {
+                  Text(
+                    "$respondedCount/$totalCount ${strings.storesResponded} • ${state.filteredResults.size} ${strings.resultsFound}"
+                  )
+                },
+                leadingIcon = {
+                  if (state.isSearching) {
+                    CircularProgressIndicator(
+                      strokeWidth = 2.dp,
+                      modifier = Modifier.size(14.dp),
+                    )
+                  } else {
+                    Icon(
+                      imageVector = Icons.Outlined.Info,
+                      contentDescription = null,
+                      modifier = Modifier.size(16.dp),
+                    )
+                  }
+                },
+                modifier = Modifier.testTag("store_status_chip"),
+              )
+            }
+
+            if (state.isSearching && state.storeStatuses.isNotEmpty()) {
+              val progress =
+                state.storeStatuses.count { it.state != StoreFetchState.LOADING }.toFloat() /
+                  state.storeStatuses.size.toFloat()
+              LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(3.dp),
+              )
+            }
+          }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Main Content Area
+        if (!state.hasSearched) {
+          LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(bottom = 24.dp),
+          ) {
+            item {
+              HeroWorkbenchCard(
+                title = strings.heroTitle,
+                subtitle = strings.heroSubtitle,
+              )
+            }
+
+            item {
+              Text(
+                text = strings.popularComponents,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+              )
+              Spacer(modifier = Modifier.height(8.dp))
+              FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                POPULAR_CHIPS.forEach { chip ->
+                  AssistChip(
+                    onClick = {
+                      keyboardController?.hide()
+                      onSearch(chip)
+                    },
+                    label = { Text(chip) },
+                    leadingIcon = {
+                      Icon(
+                        imageVector = Icons.Filled.Sensors,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                      )
+                    },
+                    modifier = Modifier.testTag("quick_chip_$chip"),
+                  )
+                }
+              }
+            }
+
+            if (searchHistory.isNotEmpty()) {
+              item {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Text(
+                    text = strings.recentSearches,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                  )
+                  TextButton(onClick = onClearHistory) { Text(strings.clearHistory) }
+                }
+                FlowRow(
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  searchHistory.forEach { entry ->
+                    AssistChip(
+                      onClick = {
+                        keyboardController?.hide()
+                        onSearch(entry.query)
+                      },
+                      label = { Text(entry.query) },
+                      leadingIcon = {
+                        Icon(
+                          imageVector = Icons.Filled.History,
+                          contentDescription = null,
+                          modifier = Modifier.size(16.dp),
+                        )
+                      },
+                      trailingIcon = {
+                        Icon(
+                          imageVector = Icons.Filled.Close,
+                          contentDescription = "Remove",
+                          modifier =
+                            Modifier.size(15.dp).clickable { onDeleteHistory(entry.query) },
+                        )
+                      },
+                    )
+                  }
+                }
+              }
+            }
+          }
+        } else if (state.filteredResults.isEmpty() && !state.isSearching) {
+          EmptySearchResultsView(
+            title = strings.noResultsTitle,
+            subtitle = strings.noResultsSubtitle,
+          )
+        } else {
+          LazyVerticalGrid(
+            columns = if (isWide) GridCells.Fixed(2) else GridCells.Fixed(1),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(bottom = 24.dp),
+            modifier = Modifier.fillMaxSize().testTag("results_grid"),
+          ) {
+            if (state.isSearching && state.filteredResults.isEmpty()) {
+              item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(
+                  modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                  CircularProgressIndicator()
+                  Text(
+                    text = strings.searchingStores,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+            }
+
+            itemsIndexed(
+              items = state.filteredResults,
+              key = { _, item -> item.id },
+            ) { _, product ->
+              ProductResultCard(
+                product = product,
+                isLowestPrice = product.id == lowestInStockId,
+                isSavedInBom = bomIds.contains(product.id),
+                themeMode = themeMode,
+                onToggleBom = { onToggleBomItem(product) },
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (showStoreStatusSheet) {
+    ModalBottomSheet(onDismissRequest = { showStoreStatusSheet = false }) {
+      StoreStatusSheetContent(
+        statuses = state.storeStatuses,
+        isArabic = strings.isArabic,
+        onClose = { showStoreStatusSheet = false },
+      )
+    }
+  }
+
+  if (showStoreFilterSheet) {
+    val searchableStores = stores.filter { it.searchSupported }
+    ModalBottomSheet(onDismissRequest = { showStoreFilterSheet = false }) {
+      Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(strings.filterByStore, style = MaterialTheme.typography.titleLarge)
+          TextButton(onClick = onClearStoreFilters) { Text(strings.allStores) }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        LazyColumn(
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+          modifier = Modifier.height(340.dp),
+        ) {
+          items(searchableStores, key = { it.id }) { store ->
+            val selected = state.selectedStoreIds.contains(store.id)
+            Surface(
+              color =
+                if (selected) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+              shape = RoundedCornerShape(12.dp),
+              modifier =
+                Modifier.fillMaxWidth().clickable { onToggleStoreFilter(store.id) },
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = store.localizedName(strings.isArabic),
+                    style = MaterialTheme.typography.titleSmall,
+                  )
+                  Text(
+                    text = store.localizedArea(strings.isArabic),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+                if (selected) {
+                  Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                  )
+                }
+              }
+            }
+          }
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+      }
+    }
+  }
+}
+
+@Composable
+private fun HeroWorkbenchCard(title: String, subtitle: String) {
+  Card(
+    shape = RoundedCornerShape(22.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    Box(modifier = Modifier.fillMaxWidth().height(172.dp)) {
+      Image(
+        painter = painterResource(id = R.drawable.img_circuit_hero),
+        contentDescription = title,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)),
+      )
+      Box(
+        modifier =
+          Modifier.fillMaxSize()
+            .background(
+              Brush.verticalGradient(
+                colors = listOf(Color.Transparent, Color(0xCC09111E))
+              )
+            )
+      )
+      Column(
+        modifier = Modifier.align(Alignment.BottomStart).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        Text(
+          text = title,
+          style = MaterialTheme.typography.titleLarge,
+          fontWeight = FontWeight.Bold,
+          color = Color.White,
+        )
+        Text(
+          text = subtitle,
+          style = MaterialTheme.typography.bodyMedium,
+          color = Color.White.copy(alpha = 0.9f),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun EmptySearchResultsView(title: String, subtitle: String) {
+  Column(
+    modifier = Modifier.fillMaxWidth().padding(32.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    Icon(
+      imageVector = Icons.Filled.Store,
+      contentDescription = null,
+      tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+      modifier = Modifier.size(56.dp),
+    )
+    Text(
+      text = title,
+      style = MaterialTheme.typography.titleMedium,
+      color = MaterialTheme.colorScheme.onSurface,
+    )
+    Text(
+      text = subtitle,
+      style = MaterialTheme.typography.bodyMedium,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+  }
+}
+
+@Composable
+private fun StoreStatusSheetContent(
+  statuses: List<StoreSearchStatus>,
+  isArabic: Boolean,
+  onClose: () -> Unit,
+) {
+  val strings = LocalAppStrings.current
+  Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(strings.storeStatusTitle, style = MaterialTheme.typography.titleLarge)
+      TextButton(onClick = onClose) { Text("OK") }
+    }
+    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+    LazyColumn(
+      modifier = Modifier.fillMaxWidth().height(360.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      items(statuses, key = { it.store.id }) { item ->
+        val statusLabel =
+          when (item.state) {
+            StoreFetchState.LOADING -> strings.statusLoading
+            StoreFetchState.SUCCESS -> "${strings.statusSuccess} (${item.resultCount})"
+            StoreFetchState.EMPTY -> strings.statusEmpty
+            StoreFetchState.TIMEOUT -> strings.statusTimeout
+            StoreFetchState.ERROR -> strings.statusError
+            StoreFetchState.SKIPPED -> "-"
+          }
+        val statusColor =
+          when (item.state) {
+            StoreFetchState.SUCCESS -> MaterialTheme.colorScheme.primary
+            StoreFetchState.EMPTY -> MaterialTheme.colorScheme.onSurfaceVariant
+            StoreFetchState.TIMEOUT,
+            StoreFetchState.ERROR -> MaterialTheme.colorScheme.error
+            StoreFetchState.LOADING,
+            StoreFetchState.SKIPPED -> MaterialTheme.colorScheme.tertiary
+          }
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = item.store.localizedName(isArabic),
+              style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+              text = item.store.websiteUrl,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(
+            text =
+              if (item.elapsedMs > 0) "$statusLabel • ${item.elapsedMs}ms" else statusLabel,
+            style = MaterialTheme.typography.labelMedium,
+            color = statusColor,
+          )
+        }
+      }
+    }
+    Spacer(modifier = Modifier.height(16.dp))
+  }
+}

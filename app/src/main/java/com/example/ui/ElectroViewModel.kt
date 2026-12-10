@@ -1,0 +1,374 @@
+package com.example.ui
+
+import android.app.Application
+import android.content.Intent
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.local.AppDatabase
+import com.example.data.local.AppLanguage
+import com.example.data.local.BomItemEntity
+import com.example.data.local.BomRepository
+import com.example.data.local.PreferencesRepository
+import com.example.data.local.SearchHistoryEntity
+import com.example.data.local.ThemeMode
+import com.example.data.local.UserPreferences
+import com.example.data.model.EgyptianStore
+import com.example.data.model.ProductResult
+import com.example.data.model.StoreFetchState
+import com.example.data.model.StoreSearchStatus
+import com.example.data.remote.StoreCatalogLoader
+import com.example.data.remote.StoreScraperEngine
+import com.example.updater.DownloadState
+import com.example.updater.InAppUpdater
+import com.example.updater.InstallLaunchResult
+import com.example.updater.ReleaseInfo
+import com.example.updater.UpdateCheckResult
+import java.io.File
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+sealed interface UpdateDialogState {
+  data object Hidden : UpdateDialogState
+
+  data object Checking : UpdateDialogState
+
+  data object UpToDate : UpdateDialogState
+
+  data class Available(val release: ReleaseInfo) : UpdateDialogState
+
+  data class Downloading(
+    val release: ReleaseInfo,
+    val progress: Float,
+    val downloadedBytes: Long,
+    val totalBytes: Long,
+  ) : UpdateDialogState
+
+  data class ReadyToInstall(val release: ReleaseInfo, val apkFile: File) : UpdateDialogState
+
+  data class NeedsPermission(
+    val release: ReleaseInfo,
+    val apkFile: File,
+    val settingsIntent: Intent,
+  ) : UpdateDialogState
+
+  data class Error(val message: String) : UpdateDialogState
+}
+
+data class CompareUiState(
+  val query: String = "",
+  val inStockOnly: Boolean = false,
+  val selectedStoreIds: Set<String> = emptySet(),
+  val allResults: List<ProductResult> = emptyList(),
+  val filteredResults: List<ProductResult> = emptyList(),
+  val storeStatuses: List<StoreSearchStatus> = emptyList(),
+  val isSearching: Boolean = false,
+  val hasSearched: Boolean = false,
+)
+
+class ElectroViewModel(application: Application) : AndroidViewModel(application) {
+  private val db = AppDatabase.getInstance(application)
+  private val bomRepository = BomRepository(db.appDao())
+  private val prefsRepository = PreferencesRepository(application)
+  private val catalogLoader = StoreCatalogLoader(application)
+  private val scraperEngine = StoreScraperEngine()
+  private val updater = InAppUpdater(application)
+
+  val preferences: StateFlow<UserPreferences> =
+    prefsRepository.preferencesFlow.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.Eagerly,
+      initialValue = UserPreferences(),
+    )
+
+  val bomItems: StateFlow<List<BomItemEntity>> =
+    bomRepository.bomItems.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5000),
+      initialValue = emptyList(),
+    )
+
+  val bomIds: StateFlow<Set<String>> =
+    bomRepository.bomIds
+      .combine(MutableStateFlow(Unit)) { ids, _ -> ids.toSet() }
+      .stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptySet(),
+      )
+
+  val searchHistory: StateFlow<List<SearchHistoryEntity>> =
+    bomRepository.searchHistory.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5000),
+      initialValue = emptyList(),
+    )
+
+  private val _stores = MutableStateFlow<List<EgyptianStore>>(emptyList())
+  val stores: StateFlow<List<EgyptianStore>> = _stores.asStateFlow()
+
+  private val _compareState = MutableStateFlow(CompareUiState())
+  val compareState: StateFlow<CompareUiState> = _compareState.asStateFlow()
+
+  private val _updateDialogState = MutableStateFlow<UpdateDialogState>(UpdateDialogState.Hidden)
+  val updateDialogState: StateFlow<UpdateDialogState> = _updateDialogState.asStateFlow()
+
+  private val _catalogMessage = MutableStateFlow<String?>(null)
+  val catalogMessage: StateFlow<String?> = _catalogMessage.asStateFlow()
+
+  private var searchJob: Job? = null
+  private var downloadJob: Job? = null
+
+  init {
+    viewModelScope.launch {
+      _stores.value = catalogLoader.loadStores()
+      val prefs = prefsRepository.preferencesFlow.first()
+      if (prefs.autoCheckUpdates) {
+        checkForUpdates(manual = false)
+      }
+    }
+  }
+
+  fun updateQuery(newQuery: String) {
+    _compareState.update { it.copy(query = newQuery) }
+  }
+
+  fun search(overrideQuery: String? = null) {
+    val q = (overrideQuery ?: _compareState.value.query).trim()
+    if (q.isBlank()) return
+
+    searchJob?.cancel()
+    val loadedStores = _stores.value
+    val searchableStores = loadedStores.filter { it.searchSupported }
+    val initialStatuses =
+      searchableStores.associate { it.id to StoreSearchStatus(it, StoreFetchState.LOADING) }
+
+    _compareState.update {
+      it.copy(
+        query = q,
+        allResults = emptyList(),
+        filteredResults = emptyList(),
+        storeStatuses = initialStatuses.values.toList(),
+        isSearching = true,
+        hasSearched = true,
+      )
+    }
+
+    searchJob =
+      viewModelScope.launch {
+        bomRepository.recordSearch(q)
+        val statusMap = initialStatuses.toMutableMap()
+        val accumulated = mutableListOf<ProductResult>()
+
+        scraperEngine.searchConcurrently(q, loadedStores).collect { emission ->
+          statusMap[emission.storeStatus.store.id] = emission.storeStatus
+          if (emission.products.isNotEmpty()) {
+            accumulated.addAll(emission.products)
+          }
+          val sorted = sortResults(accumulated)
+          _compareState.update { state ->
+            state.copy(
+              allResults = sorted,
+              filteredResults = applyFilters(sorted, state.inStockOnly, state.selectedStoreIds),
+              storeStatuses = statusMap.values.toList(),
+            )
+          }
+        }
+
+        _compareState.update { it.copy(isSearching = false) }
+      }
+  }
+
+  fun toggleInStockOnly() {
+    _compareState.update { state ->
+      val nextInStock = !state.inStockOnly
+      state.copy(
+        inStockOnly = nextInStock,
+        filteredResults = applyFilters(state.allResults, nextInStock, state.selectedStoreIds),
+      )
+    }
+  }
+
+  fun toggleStoreFilter(storeId: String) {
+    _compareState.update { state ->
+      val nextSet =
+        if (state.selectedStoreIds.contains(storeId)) state.selectedStoreIds - storeId
+        else state.selectedStoreIds + storeId
+      state.copy(
+        selectedStoreIds = nextSet,
+        filteredResults = applyFilters(state.allResults, state.inStockOnly, nextSet),
+      )
+    }
+  }
+
+  fun clearStoreFilters() {
+    _compareState.update { state ->
+      state.copy(
+        selectedStoreIds = emptySet(),
+        filteredResults = applyFilters(state.allResults, state.inStockOnly, emptySet()),
+      )
+    }
+  }
+
+  private fun sortResults(items: List<ProductResult>): List<ProductResult> {
+    return items.sortedWith(
+      compareBy<ProductResult> { it.priceEgp == null }
+        .thenBy { it.priceEgp ?: Double.MAX_VALUE }
+        .thenByDescending { it.inStock }
+    )
+  }
+
+  private fun applyFilters(
+    items: List<ProductResult>,
+    inStockOnly: Boolean,
+    storeIds: Set<String>,
+  ): List<ProductResult> {
+    return items.filter { product ->
+      val stockMatch = !inStockOnly || product.inStock
+      val storeMatch = storeIds.isEmpty() || storeIds.contains(product.store.id)
+      stockMatch && storeMatch
+    }
+  }
+
+  fun toggleBomItem(product: ProductResult) {
+    viewModelScope.launch {
+      val currentlySaved = bomIds.value.contains(product.id)
+      bomRepository.toggleBomItem(product, currentlySaved)
+    }
+  }
+
+  fun updateBomQuantity(id: String, quantity: Int) {
+    viewModelScope.launch { bomRepository.updateQuantity(id, quantity) }
+  }
+
+  fun removeBomItem(id: String) {
+    viewModelScope.launch { bomRepository.removeBomItem(id) }
+  }
+
+  fun clearBom() {
+    viewModelScope.launch { bomRepository.clearBom() }
+  }
+
+  fun deleteSearchHistory(query: String) {
+    viewModelScope.launch { bomRepository.deleteSearchHistory(query) }
+  }
+
+  fun clearSearchHistory() {
+    viewModelScope.launch { bomRepository.clearSearchHistory() }
+  }
+
+  fun setThemeMode(mode: ThemeMode) {
+    viewModelScope.launch { prefsRepository.setThemeMode(mode) }
+  }
+
+  fun setLanguage(language: AppLanguage) {
+    viewModelScope.launch { prefsRepository.setLanguage(language) }
+  }
+
+  fun saveGithubRepo(owner: String, repo: String) {
+    viewModelScope.launch { prefsRepository.setGithubRepoConfig(owner, repo) }
+  }
+
+  fun setAutoCheckUpdates(enabled: Boolean) {
+    viewModelScope.launch { prefsRepository.setAutoCheckUpdates(enabled) }
+  }
+
+  fun syncRemoteStores(url: String) {
+    viewModelScope.launch {
+      prefsRepository.setRemoteStoresUrl(url)
+      val res = catalogLoader.syncRemoteStoresJson(url)
+      res
+        .onSuccess { updated ->
+          _stores.value = updated
+          _catalogMessage.value = "Synced ${updated.size} stores"
+        }
+        .onFailure { err -> _catalogMessage.value = "Sync failed: ${err.message}" }
+    }
+  }
+
+  fun resetStoresToDefault() {
+    viewModelScope.launch {
+      _stores.value = catalogLoader.resetToBundledStores()
+      _catalogMessage.value = "Restored ${_stores.value.size} built-in stores"
+    }
+  }
+
+  fun clearCatalogMessage() {
+    _catalogMessage.value = null
+  }
+
+  fun checkForUpdates(manual: Boolean = true) {
+    viewModelScope.launch {
+      if (manual) {
+        _updateDialogState.value = UpdateDialogState.Checking
+      }
+      val prefs = preferences.value
+      when (val result = updater.checkLatestRelease(prefs.githubOwner, prefs.githubRepo)) {
+        is UpdateCheckResult.UpdateAvailable -> {
+          _updateDialogState.value = UpdateDialogState.Available(result.release)
+        }
+        UpdateCheckResult.UpToDate -> {
+          if (manual) _updateDialogState.value = UpdateDialogState.UpToDate
+        }
+        is UpdateCheckResult.Error -> {
+          if (manual) _updateDialogState.value = UpdateDialogState.Error(result.message)
+        }
+      }
+    }
+  }
+
+  fun startUpdateDownload(release: ReleaseInfo) {
+    downloadJob?.cancel()
+    downloadJob =
+      viewModelScope.launch {
+        _updateDialogState.value = UpdateDialogState.Downloading(release, 0f, 0L, release.apkSizeBytes)
+        updater.downloadApk(release.apkDownloadUrl, release.apkFileName).collect { state ->
+          when (state) {
+            is DownloadState.Progress -> {
+              _updateDialogState.value =
+                UpdateDialogState.Downloading(
+                  release = release,
+                  progress = state.fraction,
+                  downloadedBytes = state.downloadedBytes,
+                  totalBytes = state.totalBytes,
+                )
+            }
+            is DownloadState.Completed -> {
+              _updateDialogState.value = UpdateDialogState.ReadyToInstall(release, state.apkFile)
+              installDownloadedApk(release, state.apkFile)
+            }
+            is DownloadState.Failed -> {
+              _updateDialogState.value = UpdateDialogState.Error(state.message)
+            }
+          }
+        }
+      }
+  }
+
+  fun installDownloadedApk(release: ReleaseInfo, apkFile: File) {
+    when (val res = updater.launchApkInstall(apkFile)) {
+      InstallLaunchResult.Launched -> {
+        _updateDialogState.value = UpdateDialogState.ReadyToInstall(release, apkFile)
+      }
+      is InstallLaunchResult.NeedsUnknownSourcesPermission -> {
+        _updateDialogState.value =
+          UpdateDialogState.NeedsPermission(release, apkFile, res.settingsIntent)
+      }
+      is InstallLaunchResult.Error -> {
+        _updateDialogState.value = UpdateDialogState.Error(res.message)
+      }
+    }
+  }
+
+  fun dismissUpdateDialog() {
+    downloadJob?.cancel()
+    _updateDialogState.value = UpdateDialogState.Hidden
+  }
+}
